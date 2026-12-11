@@ -151,9 +151,14 @@ public final class CoverMirrorActivity extends Activity {
             long area = (long) metrics.widthPixels * metrics.heightPixels;
             String name = candidate.getName() == null ? "" : candidate.getName().toLowerCase(java.util.Locale.ROOT);
             int score = Integer.MIN_VALUE;
-            if (name.contains("cover") || name.contains("flex") || name.contains("sub")) score = 1000;
-            else if (ratio <= 1.45f && area < primaryArea) score = 100 - (int) (ratio * 10);
-            if (candidate.getDisplayId() == 1 && score < 0) score = 50;
+            boolean namedCover = name.contains("cover") || name.contains("flex") || name.contains("sub display");
+            boolean clearlyExternal = name.contains("hdmi") || name.contains("displayport") || name.contains("usb") || name.contains("wireless") || name.contains("cast");
+            boolean compactSecondary = ratio <= 1.45f && area < primaryArea;
+            if (namedCover && !clearlyExternal) score = 1000;
+            else if (!clearlyExternal && compactSecondary) score = 100 - (int) (ratio * 10);
+            // Display 1 is only a fallback for a compact secondary panel; never
+            // select a landscape USB-C/HDMI portable monitor as the cover screen.
+            if (candidate.getDisplayId() == 1 && !clearlyExternal && compactSecondary && score < 0) score = 50;
             if (score > bestScore) { bestScore = score; best = candidate; }
         }
         return best == null ? -1 : best.getDisplayId();

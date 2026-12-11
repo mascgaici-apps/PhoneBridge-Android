@@ -168,7 +168,7 @@ class MainActivity : Activity() {
         when {
             feature == "扫描局域网设备" -> showPeerDiscovery()
             feature == "查看已连接设备画面" -> startActivity(Intent(this, ScreenViewerActivity::class.java))
-            feature == "内屏投射到外屏" || feature == "无可用内屏时使用外屏" ->
+            feature == "内屏投射到外屏" ->
                 startActivity(Intent(this, CoverMirrorActivity::class.java))
             feature == "开启被控手机远程触控权限" -> startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             feature == "请求屏幕共享授权" -> requestProjection()
@@ -176,6 +176,7 @@ class MainActivity : Activity() {
                 feature == "显示设备检测" -> showDiagnostics(feature)
             feature == "拆除内屏 / 固定折叠设备模式" -> showFixedFoldedMode()
             feature == "无可用内屏时使用外屏" -> showCoverScreenSetup()
+            feature == "外屏显示与触控校准" -> showCoverScreenSetup()
             feature == "配对与连接说明" -> showInformation(
                 feature,
                 "两台手机需要安装 PhoneBridge 并连接同一局域网。设备发现基础已接入；安全配对、加密会话和远程控制通道仍在开发，当前不会把发现到的设备误报为已连接。"
@@ -343,7 +344,12 @@ class MainActivity : Activity() {
         root.addView(text("如果要从外屏启动完整应用，可尝试以下三星提供的方式：", 15f, true).apply { setPadding(0, 0, 0, dp(8)) })
         root.addView(text("方式一：设置 → 高级功能 → 实验室 → 外屏可用的应用（不同 One UI 版本名称可能不同），启用 PhoneBridge。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
         root.addView(text("方式二：安装 Good Lock，在 Life Up → MultiStar → I ♡ Galaxy Foldable → Launcher Widget 中启用启动器，并把 PhoneBridge 加入外屏启动列表。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
-        root.addView(text("重要限制：三星将 Labs / Good Lock 的部分外屏应用能力标为实验性功能，应用兼容性会随 One UI 版本变化。PhoneBridge 小组件目前负责打开对应功能页；双机远程控制、系统级触控和强制显示路由仍需后续实现与设备实测。", 13f, false).apply { setPadding(0, dp(8), 0, 0) })
+        root.addView(Button(this).apply {
+            text = "启动内屏画面镜像到外屏"
+            isAllCaps = false
+            setOnClickListener { startActivity(Intent(this@MainActivity, CoverMirrorActivity::class.java)) }
+        })
+        root.addView(text("镜像需要 Shizuku 正在运行并已授权。此入口不会代替系统开机画面，也不能保证绕过 One UI 的安全窗口限制；拆除内屏后的完整接管仍需在目标设备上实测。", 13f, false).apply { setPadding(0, dp(8), 0, 0) })
         setContentView(ScrollView(this).apply { addView(root) })
     }
     private fun showFixedFoldedMode() {
