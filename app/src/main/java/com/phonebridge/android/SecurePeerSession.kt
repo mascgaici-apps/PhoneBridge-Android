@@ -23,7 +23,7 @@ class SecurePeerSession(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
-            .put("role", localRole).put("screenCapture", true)
+            .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
             .put("videoCodec", "H264_PENDING").put("remoteInput", "NOT_AVAILABLE")
             .put("device", android.os.Build.MODEL))
         Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
