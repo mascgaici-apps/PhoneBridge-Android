@@ -22,7 +22,11 @@ class SecurePeerSession(
     private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
-    @Synchronized fun start(): Boolean {
+    fun start(): Boolean {
+        // Do not hold this session's monitor while entering PeerSessionRegistry:
+        // registry broadcasts hold their own monitor while send() may call close().
+        // Keeping start() outside the session monitor prevents a registry/session
+        // lock inversion when a concurrent socket write fails.
         if (closed.get() || !started.compareAndSet(false, true)) return false
         if (!running.compareAndSet(false, true)) return false
         try {
@@ -34,7 +38,13 @@ class SecurePeerSession(
 
             // Registration and cached-config replay are atomic with respect to stream broadcasts.
             PeerSessionRegistry.addWithLatestVideoConfig(this)
-            if (!running.get()) return false
+            // close() can win immediately before registration and remove nothing.
+            // Re-check after registration so that race cannot leave a dead session
+            // in the process-wide registry.
+            if (!running.get() || closed.get()) {
+                PeerSessionRegistry.remove(this)
+                return false
+            }
 
             // A failed reader-thread start must not leave a registered session without
             // a reader or heartbeat task. The catch below closes the channel and registry entry.
