@@ -2,6 +2,23 @@
 
 PhoneBridge is a deliberately simple Android companion for foldable-phone workflows and Android-to-Android rescue control.
 
+## Fixed-folded Z Flip display-state path
+
+For a Z Flip with its inner panel removed, the fixed-folded profile can ask Samsung's
+device-state service for the supported concurrent state (prefer
+`CONCURRENT_INNER_DEFAULT`, with a name-based fallback). The state identifier is read
+from `cmd device_state print-states` at runtime; no model-specific numeric ID is assumed.
+PhoneBridge then starts its existing main-display mirror on the Flex Window. The cover
+mirror UI includes a recovery action that clears both runtime and base-state overrides.
+A device restart also clears these volatile overrides.
+
+This is an experimental vendor/system path, not a guarantee that every One UI build exposes
+the same state or permits the hidden SurfaceControl mirror API. The app reports the system's
+response and does not claim success unless the requested state is confirmed by
+`cmd device_state print-state`. This approach was informed by the MIT-licensed
+[flip-ctl project](https://github.com/RakinRkz/flip-ctl), which documents the Z Flip 5
+device-state mechanism; PhoneBridge uses its own Java implementation.
+
 ## Product navigation: exactly three top-level features
 
 The home screen must show only these three entries. All related controls, permissions, diagnostics, and advanced settings belong inside the appropriate feature. Do not add more top-level menu items.

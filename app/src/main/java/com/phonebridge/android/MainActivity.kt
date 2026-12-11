@@ -435,7 +435,16 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener { prefs.edit().putBoolean("fixed_folded_no_inner", false).apply(); showFixedFoldedMode() }
         })
-        root.addView(text("此开关只告诉 PhoneBridge 不要依赖内屏或正常开合流程。外屏能否显示应用、能否接收触控，仍需在这台手机的 One UI 系统上实测。", 13f, false).apply { setPadding(0, dp(14), 0, 0) })
+        root.addView(Button(this).apply {
+            text = "启用双屏逻辑并启动外屏接管"
+            isAllCaps = false
+            setOnClickListener {
+                prefs.edit().putBoolean("fixed_folded_no_inner", true).apply()
+                startActivity(Intent(this@MainActivity, CoverMirrorActivity::class.java)
+                    .putExtra("phonebridge_fixed_folded_no_inner", true))
+            }
+        })
+        root.addView(text("该操作通过 Shizuku 请求 One UI 的 CONCURRENT_INNER_DEFAULT 双屏状态，让主逻辑屏保持活动，再启动外屏镜像。系统状态编号会从设备实际支持列表动态读取；若固件不支持或拒绝，PhoneBridge 不会假报成功。可在外屏镜像侧栏点击“恢复自动折叠”，或重启手机清除临时状态覆盖。此功能仍需在目标机实测。", 13f, false).apply { setPadding(0, dp(14), 0, 0) })
         setContentView(ScrollView(this).apply { addView(root) })
     }
     private fun showDiagnostics(title: String) {

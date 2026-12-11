@@ -27,6 +27,65 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
     }
 
+    /** Reads Samsung's supported device states; IDs are discovered, never assumed. */
+    @Override public String getDeviceStateStatus() {
+        String states = run("/system/bin/cmd", "device_state", "print-states");
+        String current = run("/system/bin/cmd", "device_state", "print-state");
+        return states + "\\nCurrent state: " + current;
+    }
+
+    /**
+     * Apply a supported Samsung foldable state. "dual" keeps the main logical display
+     * alive while enabling the Flex Window; "cover" requests the closed-cover state.
+     */
+    @Override public String setDeviceState(String mode) {
+        if ("main".equals(mode)) return resetDeviceState();
+        if (!"dual".equals(mode) && !"cover".equals(mode)) return "ERROR: 不支持的设备状态：" + mode;
+        String states = run("/system/bin/cmd", "device_state", "print-states");
+        if (!states.startsWith("exit=0")) return "ERROR: 无法读取系统折叠状态：" + states;
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
+                "identifier\\\\s*=\\\\s*(\\\\d+)\\\\s*,\\\\s*name\\\\s*=\\\\s*'([^']+)'");
+        java.util.regex.Matcher matcher = pattern.matcher(states);
+        String targetId = null;
+        String fallbackId = null;
+        while (matcher.find()) {
+            String id = matcher.group(1);
+            String name = matcher.group(2).toUpperCase(java.util.Locale.ROOT);
+            if ("dual".equals(mode)) {
+                if ("CONCURRENT_INNER_DEFAULT".equals(name)) { targetId = id; break; }
+                if (fallbackId == null && name.startsWith("CONCURRENT") && name.contains("INNER")) fallbackId = id;
+            } else if ("CLOSED".equals(name) || "FOLDED".equals(name)) {
+                targetId = id;
+                break;
+            }
+        }
+        if (targetId == null) targetId = fallbackId;
+        if (targetId == null) return "ERROR: 当前 One UI 未报告所需的 " +
+                ("dual".equals(mode) ? "CONCURRENT_INNER_DEFAULT" : "CLOSED/FOLDED") +
+                " 状态；未修改系统状态。\n" + states;
+        String changed = run("/system/bin/cmd", "device_state", "state", targetId);
+        if (!changed.startsWith("exit=0")) return "ERROR: 系统拒绝切换设备状态：" + changed;
+        try { Thread.sleep(700L); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
+        String current = run("/system/bin/cmd", "device_state", "print-state");
+        String currentValue = current.contains("\\n") ? current.substring(current.indexOf('\\n') + 1).trim() : current.trim();
+        if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
+            return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
+        }
+        return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。";
+    }
+
+    /** Clears both runtime and base-state overrides; reboot also clears these volatile overrides. */
+    @Override public String resetDeviceState() {
+        String state = run("/system/bin/cmd", "device_state", "state", "reset");
+        run("/system/bin/cmd", "device_state", "base-state", "reset");
+        if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
+        try { Thread.sleep(700L); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 恢复等待被中断"; }
+        return "OK: 已清除 PhoneBridge 设备状态覆盖；" +
+                run("/system/bin/cmd", "device_state", "print-state");
+    }
+
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
         synchronized (lock) {
             if (host == null || !host.isValid()) return "外屏 Surface 无效";

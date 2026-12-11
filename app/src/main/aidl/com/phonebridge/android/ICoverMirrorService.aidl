@@ -4,6 +4,9 @@ import android.view.SurfaceControl;
 
 interface ICoverMirrorService {
     String startCoverMirror(int displayId);
+    String getDeviceStateStatus();
+    String setDeviceState(String mode);
+    String resetDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight);
     String detachCoverSurface();
     String tap(int x, int y);

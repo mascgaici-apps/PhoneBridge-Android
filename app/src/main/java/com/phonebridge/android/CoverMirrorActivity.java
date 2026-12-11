@@ -49,6 +49,7 @@ public final class CoverMirrorActivity extends Activity {
     private SurfaceView surface;
     private TextView status;
     private boolean isCoverHost;
+    private boolean fixedFoldedLaunch;
     private boolean surfaceReady;
     private float downX, downY;
     private float maxTouchDistance;
@@ -74,7 +75,9 @@ public final class CoverMirrorActivity extends Activity {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             bridge = ICoverMirrorService.Stub.asInterface(binder);
             bindRequested = false;
-            if (isCoverHost) attachWhenReady();
+            if (fixedFoldedLaunch) {
+                applyFixedFoldedState();
+            } else if (isCoverHost) attachWhenReady();
             else {
                 try { int targetDisplay = findCoverDisplayId(); updateStatus(targetDisplay > 0 ? bridge.startCoverMirror(targetDisplay) : "未能识别 Flex Window 外屏；请检查显示器诊断。"); }
                 catch (Exception e) { updateStatus("启动外屏镜像失败：" + e.getMessage()); }
@@ -94,6 +97,7 @@ public final class CoverMirrorActivity extends Activity {
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
         hostDisplayId = displayId;
+        fixedFoldedLaunch = getIntent().getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         if (isCoverHost) buildMirrorUi();
@@ -131,14 +135,63 @@ public final class CoverMirrorActivity extends Activity {
         TextView title = new TextView(this); title.setText("内屏完整画面 → Z Flip 外屏"); title.setTextSize(22); layout.addView(title);
         status = new TextView(this); status.setText("正在准备 Shizuku 授权……"); layout.addView(status);
         Button retry = new Button(this); retry.setText("重新连接并启动外屏镜像"); retry.setOnClickListener(v -> bindUserService()); layout.addView(retry);
+        Button restore = new Button(this); restore.setText("恢复系统自动折叠状态"); restore.setOnClickListener(v -> restoreDeviceState()); layout.addView(restore);
         Button close = new Button(this); close.setText("返回"); close.setOnClickListener(v -> finish()); layout.addView(close);
         setContentView(layout);
+    }
+
+    /** Run the Samsung state transition off the UI thread, then attach/start the cover mirror. */
+    private void applyFixedFoldedState() {
+        ICoverMirrorService service = bridge;
+        if (service == null) { updateStatus("系统控制服务尚未连接。"); return; }
+        updateStatus("正在请求 One UI 启用双屏逻辑状态……");
+        new Thread(() -> {
+            try {
+                String state = service.setDeviceState("dual");
+                if (state == null || !state.startsWith("OK:")) {
+                    main.post(() -> updateStatus("双屏逻辑状态未启用：\\n" + state));
+                    return;
+                }
+                if (isCoverHost) {
+                    main.postDelayed(() -> {
+                        updateStatus(state + "\\n正在附着主逻辑屏幕画面……");
+                        attachWhenReady();
+                    }, 700L);
+                } else {
+                    int targetDisplay = findCoverDisplayId();
+                    String launched = targetDisplay > 0
+                            ? service.startCoverMirror(targetDisplay)
+                            : "未识别到 Flex Window 外屏；请查看显示设备诊断。";
+                    main.post(() -> updateStatus(state + "\\n" + launched));
+                    main.postDelayed(() -> finish(), 900L);
+                }
+            } catch (Exception error) {
+                main.post(() -> updateStatus("固定折叠模式启动失败：" + error.getMessage()));
+            }
+        }, "PhoneBridge-device-state").start();
+    }
+
+    private void restoreDeviceState() {
+        ICoverMirrorService service = bridge;
+        if (service == null) { updateStatus("系统控制服务尚未连接，无法恢复。"); return; }
+        new Thread(() -> {
+            try {
+                String result = service.resetDeviceState();
+                main.post(() -> {
+                    updateStatus(result);
+                    if (result.startsWith("OK:")) main.postDelayed(this::finish, 500L);
+                });
+            } catch (Exception error) {
+                main.post(() -> updateStatus("恢复系统状态失败：" + error.getMessage()));
+            }
+        }, "PhoneBridge-device-state-reset").start();
     }
 
     private void buildMirrorUi() {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.HORIZONTAL); root.setBackgroundColor(0xFF000000);
         LinearLayout left = actionColumn();
         addKeyButton(left, "返回", 4); addKeyButton(left, "主页", 3); addKeyButton(left, "多任务", 187);
+        Button restoreState = new Button(this); restoreState.setText("恢复自动折叠"); restoreState.setTextSize(10); restoreState.setPadding(1, 3, 1, 3); left.addView(restoreState, new LinearLayout.LayoutParams(-1, 0, 1)); restoreState.setOnClickListener(v -> restoreDeviceState());
         FrameLayout center = new FrameLayout(this);
         surface = new SurfaceView(this); center.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         status = new TextView(this); status.setTextColor(0xFFFFFFFF); status.setTextSize(11); status.setBackgroundColor(0x99000000); status.setText("正在连接系统画面……");
