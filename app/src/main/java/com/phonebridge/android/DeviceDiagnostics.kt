@@ -35,6 +35,8 @@ object DeviceDiagnostics {
         val presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
         return listOf(
             "设备型号" to "${Build.MANUFACTURER} ${Build.MODEL}",
+            "目标机型识别" to if (Build.MANUFACTURER.equals("samsung", ignoreCase = true) && Build.MODEL.startsWith("SM-F731", ignoreCase = true)) "检测到 Galaxy Z Flip5 系列" else "非 Z Flip5 型号；可作为通用 Android 设备使用",
+            "固定折叠 / 无内屏配置" to if (context.getSharedPreferences("phonebridge_device_profile", Context.MODE_PRIVATE).getBoolean("fixed_folded_no_inner", false)) "用户已启用：不依赖内屏" else "未启用（默认普通设备模式）",
             "Android 版本" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "默认屏幕像素" to "${metrics.widthPixels} × ${metrics.heightPixels}",
             "逻辑密度" to "${metrics.densityDpi} DPI",
@@ -44,7 +46,8 @@ object DeviceDiagnostics {
             "运行模式" to "普通应用权限",
             "屏幕采集" to "需要目标设备用户确认 MediaProjection 授权",
             "远程触控注入" to "需额外系统能力；普通应用不能保证全局注入",
-            "外屏投射" to "显示设备可见性不等于厂商允许窗口路由；仍需机型验证"
+            "外屏投射" to "显示设备可见性不等于厂商允许窗口路由；仍需机型验证",
+            "无内屏设备提示" to "拆除内屏后，Android 仍可能保留原内屏逻辑显示区域；需验证封面屏应用运行策略、窗口路由与触控可达性"
         )
     }
 }
