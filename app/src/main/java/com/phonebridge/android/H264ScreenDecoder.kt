@@ -38,7 +38,7 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
         input.clear()
         if (data.size > input.remaining()) return
         input.put(data)
-        decoder.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, flags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+        decoder.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, 0)
         val info = MediaCodec.BufferInfo()
         while (true) {
             val outputIndex = decoder.dequeueOutputBuffer(info, 0)
