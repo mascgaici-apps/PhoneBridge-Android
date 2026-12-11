@@ -52,7 +52,7 @@ class MainActivity : Activity() {
             "选择手机当前使用哪些屏幕，并管理折叠状态下的切换行为。",
             listOf(
                 "工作模式" to listOf("双屏工作", "单内屏工作", "单外屏工作"),
-                "模式切换" to listOf("根据折叠状态自动切换", "手动切换", "切换行为设置"),
+                "模式切换" to listOf("根据折叠状态自动切换", "手动切换", "拆除内屏 / 固定折叠设备模式", "切换行为设置"),
                 "显示设置" to listOf("分辨率与显示密度", "刷新率信息", "设备能力诊断")
             )
         )
@@ -156,6 +156,7 @@ class MainActivity : Activity() {
             feature == "请求屏幕共享授权" -> requestProjection()
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
                 feature == "显示设备检测" -> showDiagnostics(feature)
+            feature == "拆除内屏 / 固定折叠设备模式" -> showFixedFoldedMode()
             feature == "配对与连接说明" -> showInformation(
                 feature,
                 "两台手机需要安装 PhoneBridge 并连接同一局域网。设备发现基础已接入；安全配对、加密会话和远程控制通道仍在开发，当前不会把发现到的设备误报为已连接。"
@@ -240,6 +241,27 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showFixedFoldedMode() {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text("拆除内屏 / 固定折叠设备模式", 22f, true))
+        root.addView(text("用于已经拆除内屏、折叠后固定粘合的 Galaxy Z Flip5。此设置记录设备实际形态，不会尝试驱动铰链，也不会假设系统已经开放外屏窗口路由。", 14f, false).apply { setPadding(0, dp(10), 0, dp(12)) })
+        val prefs = getSharedPreferences("phonebridge_device_profile", MODE_PRIVATE)
+        val current = prefs.getBoolean("fixed_folded_no_inner", false)
+        root.addView(text(if (current) "当前配置：已启用拆除内屏 / 固定折叠模式" else "当前配置：普通可折叠设备模式", 15f, true).apply { setPadding(0, 0, 0, dp(12)) })
+        root.addView(Button(this).apply {
+            text = "启用：拆除内屏 / 固定折叠"
+            isAllCaps = false
+            setOnClickListener { prefs.edit().putBoolean("fixed_folded_no_inner", true).apply(); showFixedFoldedMode() }
+        })
+        root.addView(Button(this).apply {
+            text = "恢复：普通可折叠设备模式"
+            isAllCaps = false
+            setOnClickListener { prefs.edit().putBoolean("fixed_folded_no_inner", false).apply(); showFixedFoldedMode() }
+        })
+        root.addView(text("此开关只告诉 PhoneBridge 不要依赖内屏或正常开合流程。外屏能否显示应用、能否接收触控，仍需在这台手机的 One UI 系统上实测。", 13f, false).apply { setPadding(0, dp(14), 0, 0) })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
     private fun showDiagnostics(title: String) {
         root = baseLayout()
         addBackButton()
