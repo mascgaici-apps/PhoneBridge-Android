@@ -12,6 +12,11 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
     private var width = 0
     private var height = 0
 
+    private companion object {
+        const val MAX_DECODE_PIXELS = 16_777_216L
+        const val MAX_CODEC_CONFIG_BYTES = 512 * 1024
+    }
+
     @Synchronized
     fun configure(videoWidth: Int, videoHeight: Int, csd0: ByteArray?, csd1: ByteArray?) {
         require(videoWidth in 2..4096 && videoHeight in 2..4096 &&
