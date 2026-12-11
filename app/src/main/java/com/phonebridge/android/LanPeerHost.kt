@@ -4,22 +4,32 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Advertises this installation for discovery and accepts only the explicit
  * authenticated pairing handshake. It does not yet accept remote input commands.
  */
 class LanPeerHost(context: Context) {
+    companion object {
+        private const val PAIRING_CODE_TTL_MS = 5 * 60 * 1000L
+        private const val MAX_PAIRING_ATTEMPTS = 5
+    }
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val executor = Executors.newSingleThreadExecutor()
     private val running = AtomicBoolean(false)
     val pairingCode: String = SecurePairingProtocol.newPairingCode()
     private val authenticatedSessions = ConcurrentHashMap<Socket, SecureSocketChannel>()
+    private val pairingCreatedAt = SystemClock.elapsedRealtime()
+    private val pairingAttempts = AtomicInteger(0)
+    private val pairingInProgress = AtomicBoolean(false)
+    private val pairingCompleted = AtomicBoolean(false)
     @Volatile private var server: ServerSocket? = null
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
 
@@ -66,6 +76,15 @@ class LanPeerHost(context: Context) {
     }
 
     private fun handleClient(client: Socket, onStatus: (String) -> Unit) {
+        if (!running.get() || pairingCompleted.get() ||
+            SystemClock.elapsedRealtime() - pairingCreatedAt > PAIRING_CODE_TTL_MS ||
+            pairingAttempts.incrementAndGet() > MAX_PAIRING_ATTEMPTS ||
+            !pairingInProgress.compareAndSet(false, true)
+        ) {
+            runCatching { client.close() }
+            return
+        }
+        var completed = false
         try {
             val key = SecurePairingProtocol.authenticateServer(client, pairingCode)
             if (key != null && running.get()) {
@@ -73,12 +92,16 @@ class LanPeerHost(context: Context) {
                 val channel = SecureSocketChannel(client, key, isServer = true)
                 key.fill(0)
                 authenticatedSessions[client] = channel
-                onStatus("已建立经过身份验证的 AES-GCM 加密会话。屏幕视频和远程触控指令尚未接入。")
+                pairingCompleted.set(true)
+                completed = true
+                onStatus("已建立经过身份验证的 AES-GCM 加密会话。配对密钥已作废；屏幕视频和远程触控指令尚未接入。")
             } else {
                 client.close()
             }
         } catch (_: Exception) {
             runCatching { client.close() }
+        } finally {
+            if (!completed) pairingInProgress.set(false)
         }
     }
 
