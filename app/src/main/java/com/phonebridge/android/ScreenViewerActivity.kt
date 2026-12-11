@@ -13,7 +13,6 @@ import android.widget.LinearLayout
 import android.graphics.Color
 import android.util.Base64
 import org.json.JSONObject
-import java.util.concurrent.Executors
 import java.io.ByteArrayOutputStream
 
 /** Full-screen receiver view for an authenticated remote H.264 stream. */
