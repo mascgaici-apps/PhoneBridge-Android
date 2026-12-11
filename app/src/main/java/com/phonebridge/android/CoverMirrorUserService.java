@@ -10,18 +10,18 @@ import java.lang.reflect.Method;
 /** Shell-identity helper. All privileged operations are explicitly user-authorized through Shizuku. */
 public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private static final String TAG = "PhoneBridgeMirror";
-    private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
     private static final String COMPONENT = "com.phonebridge.android/.CoverMirrorActivity";
     private final Object lock = new Object();
     private Object activeMirror;
 
     public CoverMirrorUserService() { }
 
-    @Override public String startCoverMirror() {
-        String enabled = run("/system/bin/cmd", "display", "enable-display", "1");
+    @Override public String startCoverMirror(int displayId) {
+        if (displayId <= 0) return "未找到可用的外屏 Display ID";
+        String enabled = run("/system/bin/cmd", "display", "enable-display", Integer.toString(displayId));
         if (!enabled.startsWith("exit=0")) return "外屏启用失败：" + enabled;
         try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        String launched = run("/system/bin/am", "start", "--display", "1", "-a", ACTION_SHOW, "-n", COMPONENT);
+        String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId), "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
         return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
     }
 
@@ -89,6 +89,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         }
     }
     @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "tap", Integer.toString(x), Integer.toString(y)); }
+    @Override public String longPress(int x, int y, int durationMs) {
+        int duration = Math.max(500, Math.min(2000, durationMs));
+        return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x), Integer.toString(y), Integer.toString(x), Integer.toString(y), Integer.toString(duration));
+    }
     @Override public String swipe(int x1, int y1, int x2, int y2, int durationMs) {
         return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2), Integer.toString(y2), Integer.toString(Math.max(80, Math.min(1500, durationMs))));
     }
