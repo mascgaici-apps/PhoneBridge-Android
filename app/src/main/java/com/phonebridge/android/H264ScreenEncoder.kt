@@ -3,6 +3,8 @@ package com.phonebridge.android
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.view.Surface
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Surface-input H.264 encoder that exposes codec config and encoded access units. */
@@ -16,7 +18,7 @@ class H264ScreenEncoder(
     private val onFailure: (String) -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
-    private val codecReleased = AtomicBoolean(false)
+    private val releasedCodecs = Collections.newSetFromMap(IdentityHashMap<MediaCodec, Boolean>())
     private val inputSurfaceReleased = AtomicBoolean(false)
     @Volatile private var codec: MediaCodec? = null
     @Volatile private var outputThread: Thread? = null
@@ -36,7 +38,6 @@ class H264ScreenEncoder(
             }
         }
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codecReleased.set(false)
         inputSurfaceReleased.set(false)
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -110,7 +111,9 @@ class H264ScreenEncoder(
     }
 
     private fun releaseCodec(encoder: MediaCodec) {
-        if (!codecReleased.compareAndSet(false, true)) return
+        synchronized(releasedCodecs) {
+            if (!releasedCodecs.add(encoder)) return
+        }
         runCatching { encoder.stop() }
         runCatching { encoder.release() }
         if (codec === encoder) codec = null
