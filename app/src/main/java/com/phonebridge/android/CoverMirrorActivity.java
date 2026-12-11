@@ -39,6 +39,7 @@ public final class CoverMirrorActivity extends Activity {
     private boolean surfaceReady;
     private float downX, downY;
     private long downAt;
+    private boolean multiTouch;
     private int sourceWidth, sourceHeight;
 
     private final ServiceConnection connection = new ServiceConnection() {
@@ -47,7 +48,7 @@ public final class CoverMirrorActivity extends Activity {
             bindRequested = false;
             if (isCoverHost) attachWhenReady();
             else {
-                try { updateStatus(bridge.startCoverMirror()); }
+                try { int targetDisplay = findCoverDisplayId(); updateStatus(targetDisplay > 0 ? bridge.startCoverMirror(targetDisplay) : "未能识别 Flex Window 外屏；请检查显示器诊断。"); }
                 catch (Exception e) { updateStatus("启动外屏镜像失败：" + e.getMessage()); }
                 main.postDelayed(() -> finish(), 500);
             }
@@ -64,7 +65,7 @@ public final class CoverMirrorActivity extends Activity {
         super.onCreate(state);
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
-        isCoverHost = displayId == 1 || getIntent().getBooleanExtra("phonebridge_cover_host", false);
+        isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
         if (isCoverHost) buildMirrorUi();
         else buildLauncherUi();
         Shizuku.addBinderReceivedListenerSticky(binderListener);
@@ -135,6 +136,28 @@ public final class CoverMirrorActivity extends Activity {
         button.setOnClickListener(v -> { if (bridge != null) try { bridge.keyEvent(keyCode); } catch (Exception e) { updateStatus(e.getMessage()); } });
     }
 
+    private int findCoverDisplayId() {
+        DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        Display primary = manager.getDisplay(Display.DEFAULT_DISPLAY);
+        if (primary == null) return -1;
+        DisplayMetrics primaryMetrics = new DisplayMetrics(); primary.getRealMetrics(primaryMetrics);
+        long primaryArea = (long) primaryMetrics.widthPixels * primaryMetrics.heightPixels;
+        Display best = null; int bestScore = Integer.MIN_VALUE;
+        for (Display candidate : manager.getDisplays()) {
+            if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+            DisplayMetrics metrics = new DisplayMetrics(); candidate.getRealMetrics(metrics);
+            if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) continue;
+            float ratio = Math.max(metrics.widthPixels, metrics.heightPixels) / (float) Math.min(metrics.widthPixels, metrics.heightPixels);
+            long area = (long) metrics.widthPixels * metrics.heightPixels;
+            String name = candidate.getName() == null ? "" : candidate.getName().toLowerCase(java.util.Locale.ROOT);
+            int score = Integer.MIN_VALUE;
+            if (name.contains("cover") || name.contains("flex") || name.contains("sub")) score = 1000;
+            else if (ratio <= 1.45f && area < primaryArea) score = 100 - (int) (ratio * 10);
+            if (candidate.getDisplayId() == 1 && score < 0) score = 50;
+            if (score > bestScore) { bestScore = score; best = candidate; }
+        }
+        return best == null ? -1 : best.getDisplayId();
+    }
     private void readSourceSize() {
         Display source = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
         if (source == null) return;
@@ -163,12 +186,17 @@ public final class CoverMirrorActivity extends Activity {
     }
     private boolean handleTouch(MotionEvent event) {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis(); return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis(); multiTouch = false; return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN || event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; return true; }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            if (multiTouch) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
             float[] from = mapToSource(downX, downY); float[] to = mapToSource(event.getX(), event.getY());
+            long elapsed = System.currentTimeMillis() - downAt;
+            double distance = Math.hypot(event.getX() - downX, event.getY() - downY);
             try {
-                if (Math.hypot(event.getX() - downX, event.getY() - downY) < 12) bridge.tap(Math.round(to[0]), Math.round(to[1]));
-                else bridge.swipe(Math.round(from[0]), Math.round(from[1]), Math.round(to[0]), Math.round(to[1]), (int) (System.currentTimeMillis() - downAt));
+                if (distance < 12 && elapsed >= 500) bridge.longPress(Math.round(to[0]), Math.round(to[1]), (int) elapsed);
+                else if (distance < 12) bridge.tap(Math.round(to[0]), Math.round(to[1]));
+                else bridge.swipe(Math.round(from[0]), Math.round(from[1]), Math.round(to[0]), Math.round(to[1]), (int) elapsed);
             } catch (Exception e) { updateStatus("触控转发失败：" + e.getMessage()); }
             return true;
         }
