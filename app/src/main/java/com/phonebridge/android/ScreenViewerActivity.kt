@@ -30,6 +30,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var incomingVideoHandlerToken: Long? = null
     // Prevent a callback captured just before unregister from queuing work after teardown.
     private val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val surfaceGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     // Bound queued video work so a slow decoder cannot grow memory without limit.
     private val worker = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
@@ -269,8 +270,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         enqueueCriticalWorker {
             if (holder.surface.isValid && !destroyed.get()) decoder = H264ScreenDecoder(holder.surface)
         }
+        val generation = surfaceGeneration.incrementAndGet()
         incomingVideoHandlerToken = PeerSessionRegistry.registerIncomingVideoPacketHandler { packet ->
-            if (!destroyed.get()) enqueueVideoPacket(packet)
+            if (!destroyed.get() && surfaceGeneration.get() == generation) enqueueVideoPacket(packet)
         }
         PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueCriticalWorker { handlePacket(config) } }
         status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
@@ -372,6 +374,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        // Invalidate callbacks that dispatch() captured before unregistration.
+        surfaceGeneration.incrementAndGet()
         incomingVideoHandlerToken?.let(PeerSessionRegistry::unregisterIncomingVideoPacketHandler)
         incomingVideoHandlerToken = null
         enqueueCriticalWorker {
@@ -386,6 +390,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         // Close the admission gate before unregistering: dispatch() may already have
         // captured the old callback and invoke it after unregister returns.
         destroyed.set(true)
+        surfaceGeneration.incrementAndGet()
         incomingVideoHandlerToken?.let(PeerSessionRegistry::unregisterIncomingVideoPacketHandler)
         incomingVideoHandlerToken = null
         // Serialize decoder teardown after any already-accepted packet work.
