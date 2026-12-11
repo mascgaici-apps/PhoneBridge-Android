@@ -19,10 +19,14 @@ object PeerSessionRegistry {
     fun latestVideoConfig(): JSONObject? = videoConfig?.let { JSONObject(it.toString()) }
     fun latestIncomingVideoConfig(): JSONObject? = incomingVideoConfig?.let { JSONObject(it.toString()) }
     fun broadcast(packet: JSONObject) {
+        if (packet.optString("type") == "VIDEO_STOP") videoConfig = null
         sessions.toList().forEach { it.send(packet) }
     }
     fun dispatch(packet: JSONObject) {
-        if (packet.optString("type") == "VIDEO_CONFIG") incomingVideoConfig = JSONObject(packet.toString())
+        when (packet.optString("type")) {
+            "VIDEO_CONFIG" -> incomingVideoConfig = JSONObject(packet.toString())
+            "VIDEO_STOP" -> incomingVideoConfig = null
+        }
         if (packet.optString("type").startsWith("VIDEO_")) onIncomingVideoPacket?.invoke(packet)
     }
     fun activeSessionCount(): Int = sessions.size
