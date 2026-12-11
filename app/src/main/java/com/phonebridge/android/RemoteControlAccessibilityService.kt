@@ -85,9 +85,13 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         val y0 = rawY0.coerceIn(0f, 1f) * maxY
         val x1 = rawX1.coerceIn(0f, 1f) * maxX
         val y1 = rawY1.coerceIn(0f, 1f) * maxY
+        val endX = if (x0 == x1 && y0 == y1) {
+            if (x1 < maxX) x1 + 1f else (x1 - 1f).coerceAtLeast(0f)
+        } else x1
+        val endY = y1
         return Path().apply {
             moveTo(x0, y0)
-            lineTo(if (x0 == x1 && y0 == y1) (x1 + 1f).coerceAtMost(maxX) else x1, y1)
+            lineTo(endX, endY)
         }
     }
 
