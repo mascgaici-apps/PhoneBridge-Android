@@ -28,6 +28,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var videoHeight = 0
     private var decoder: H264ScreenDecoder? = null
     private var incomingVideoHandlerToken: Long? = null
+    // Prevent a callback captured just before unregister from queuing work after teardown.
+    private val destroyed = java.util.concurrent.atomic.AtomicBoolean(false)
     // Bound queued video work so a slow decoder cannot grow memory without limit.
     private val worker = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
@@ -253,6 +255,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun enqueueVideoPacket(packet: JSONObject) {
+        if (destroyed.get()) return
         val critical = packet.optString("type") == "VIDEO_CONFIG" ||
             packet.optString("type") == "VIDEO_STOP"
         if (critical) enqueueCriticalWorker { handlePacket(packet) }
@@ -260,8 +263,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
+        if (destroyed.get()) return
         incomingVideoHandlerToken = PeerSessionRegistry.registerIncomingVideoPacketHandler { packet ->
-            enqueueVideoPacket(packet)
+            if (!destroyed.get()) enqueueVideoPacket(packet)
         }
         enqueueCriticalWorker {
             if (holder.surface.isValid) decoder = H264ScreenDecoder(holder.surface)
@@ -377,6 +381,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        // Close the admission gate before unregistering: dispatch() may already have
+        // captured the old callback and invoke it after unregister returns.
+        destroyed.set(true)
         incomingVideoHandlerToken?.let(PeerSessionRegistry::unregisterIncomingVideoPacketHandler)
         incomingVideoHandlerToken = null
         // Serialize decoder teardown after any already-accepted packet work.
