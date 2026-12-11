@@ -107,8 +107,11 @@ class ScreenCaptureService : Service() {
             bitRate = 1_800_000,
             frameRate = 20,
             onEncodedFrame = { bytes, pts, flags ->
-                // A single JSON packet must remain below SecureSocketChannel's 1 MiB cap.
-                if (PeerSessionRegistry.activeSessionCount() > 0) {
+                // A drain callback can finish after stop/restart. Only the projection
+                // that owns this encoder may publish frames into the current session.
+                if (projection === mediaProjection && captureSessionActive &&
+                    PeerSessionRegistry.activeSessionCount() > 0) {
+                    // A single JSON packet must remain below SecureSocketChannel's 1 MiB cap.
                     val frameId = frameSequence.incrementAndGet()
                     val parts = (bytes.size + MAX_FRAME_PART_BYTES - 1) / MAX_FRAME_PART_BYTES
                     for (part in 0 until parts) {
@@ -126,7 +129,12 @@ class ScreenCaptureService : Service() {
                     }
                 }
             },
-            onOutputFormat = { format -> publishCodecConfig(format, width, height) },
+            onOutputFormat = { format ->
+                // Ignore late INFO_OUTPUT_FORMAT_CHANGED callbacks from a retired encoder.
+                if (projection === mediaProjection && captureSessionActive) {
+                    publishCodecConfig(format, width, height)
+                }
+            },
             onFailure = { message ->
                 // Encoder callbacks run on the drain thread. Marshal teardown to the
                 // service thread and verify this projection still owns the capture,
