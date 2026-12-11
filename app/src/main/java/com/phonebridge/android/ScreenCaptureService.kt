@@ -28,11 +28,15 @@ class ScreenCaptureService : Service() {
     private var encoder: H264ScreenEncoder? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private val frameSequence = AtomicLong(0)
+    // Prevent duplicate VIDEO_STOP broadcasts when MediaProjection.onStop and onDestroy both run.
+    private var captureSessionActive = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            releaseCapture(stopProjection = true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -61,6 +65,7 @@ class ScreenCaptureService : Service() {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
             projection = mediaProjection
+            captureSessionActive = true
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     releaseCapture(stopProjection = false)
@@ -170,7 +175,13 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    @Synchronized
     private fun releaseCapture(stopProjection: Boolean = true) {
+        val hadCaptureSession = captureSessionActive || projection != null
+                || virtualDisplay != null || encoder != null || projectionCallback != null
+        if (!hadCaptureSession) return
+        // Flip the guard before stopping MediaProjection: its onStop callback may re-enter cleanup.
+        captureSessionActive = false
         PeerSessionRegistry.broadcast(JSONObject().put("type", "VIDEO_STOP"))
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
