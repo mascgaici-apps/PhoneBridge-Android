@@ -31,7 +31,7 @@ object DeviceDiagnostics {
             .joinToString("\n") { device ->
                 val x = device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_TOUCHSCREEN)
                 val y = device.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_TOUCHSCREEN)
-                "\${device.name} [id=\${device.id}, descriptor=\${device.descriptor}] X=\${x?.min ?: "?"}..\${x?.max ?: "?"}, Y=\${y?.min ?: "?"}..\${y?.max ?: "?"}"
+                "${device.name} [id=${device.id}, descriptor=${device.descriptor}] X=${x?.min ?: "?"}..${x?.max ?: "?"}, Y=${y?.min ?: "?"}..${y?.max ?: "?"}"
             }.ifBlank { "未发现公开的物理触摸屏输入设备" }
         val orientation = when (context.resources.configuration.orientation) {
             Configuration.ORIENTATION_LANDSCAPE -> "横屏"
@@ -40,14 +40,14 @@ object DeviceDiagnostics {
         }
         val isFlip5 = Build.MANUFACTURER.equals("samsung", true) && Build.MODEL.startsWith("SM-F731", true)
         return listOf(
-            "设备型号" to "\${Build.MANUFACTURER} \${Build.MODEL}",
+            "设备型号" to "${Build.MANUFACTURER} ${Build.MODEL}",
             "目标机型识别" to if (isFlip5) "检测到 Galaxy Z Flip5 系列" else "非 Z Flip5 型号；按通用 Android 能力诊断",
-            "Android / One UI 构建" to "Android \${Build.VERSION.RELEASE} (API \${Build.VERSION.SDK_INT}); \${Build.DISPLAY}; incremental=\${Build.VERSION.INCREMENTAL}",
+            "Android / One UI 构建" to "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}); ${Build.DISPLAY}; incremental=${Build.VERSION.INCREMENTAL}",
             "系统 Build Fingerprint" to Build.FINGERPRINT,
             "固定折叠 / 无内屏配置" to if (context.getSharedPreferences("phonebridge_device_profile", Context.MODE_PRIVATE).getBoolean("fixed_folded_no_inner", false)) "已启用：不依赖内屏" else "未启用",
             "当前方向" to orientation,
-            "默认逻辑屏幕" to "\${defaultMetrics.widthPixels} × \${defaultMetrics.heightPixels}, \${defaultMetrics.densityDpi} DPI",
-            "系统报告的显示设备" to "\${displays.size}\n$displayDetails",
+            "默认逻辑屏幕" to "${defaultMetrics.widthPixels} × ${defaultMetrics.heightPixels}, ${defaultMetrics.densityDpi} DPI",
+            "系统报告的显示设备" to "${displays.size}\n$displayDetails",
             "外接 Presentation 显示设备" to presentationDisplays.size.toString(),
             "物理触摸屏输入设备" to touchDevices,
             "铰链角度传感器" to if (hingeSensor != null) "已报告；存在传感器不代表可改变系统折叠状态" else "未检测到 / 当前系统不支持",
@@ -73,13 +73,13 @@ object DeviceDiagnostics {
             Display.STATE_UNKNOWN -> "UNKNOWN"
             else -> display.state.toString()
         }
-        val modeList = display.supportedModes.joinToString { "\${it.physicalWidth}x\${it.physicalHeight}@\${it.refreshRate}Hz" }
+        val modeList = display.supportedModes.joinToString { "${it.physicalWidth}x${it.physicalHeight}@${it.refreshRate}Hz" }
         val flags = buildList {
             if ((display.flags and Display.FLAG_PRESENTATION) != 0) add("PRESENTATION")
             if ((display.flags and Display.FLAG_SECURE) != 0) add("SECURE")
             if ((display.flags and Display.FLAG_PRIVATE) != 0) add("PRIVATE")
             if ((display.flags and Display.FLAG_OWN_CONTENT_ONLY) != 0) add("OWN_CONTENT_ONLY")
         }.joinToString().ifBlank { "无特殊公开标志" }
-        return "\${display.name} (id=\${display.displayId})\n\${metrics.widthPixels}x\${metrics.heightPixels}, \${metrics.densityDpi} DPI; state=$state; rotation=\${display.rotation}; flags=$flags\ncurrent=\${display.mode.physicalWidth}x\${display.mode.physicalHeight}@\${display.refreshRate}Hz; modes=$modeList"
+        return "${display.name} (id=${display.displayId})\n${metrics.widthPixels}x${metrics.heightPixels}, ${metrics.densityDpi} DPI; state=$state; rotation=${display.rotation}; flags=$flags\ncurrent=${display.mode.physicalWidth}x${display.mode.physicalHeight}@${display.refreshRate}Hz; modes=$modeList"
     }
 }
