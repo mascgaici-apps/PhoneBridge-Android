@@ -139,7 +139,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         if (!restored.startsWith("exit=0")) {
             return "ERROR: 状态覆盖已清除，但无法读取系统当前状态进行确认：" + restored;
         }
-        return "OK: 已清除 PhoneBridge 设备状态覆盖；系统当前状态：\\n" + restored;
+        return "OK: 已清除 PhoneBridge 设备状态覆盖；系统当前状态：\n" + restored;
     }
 
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
