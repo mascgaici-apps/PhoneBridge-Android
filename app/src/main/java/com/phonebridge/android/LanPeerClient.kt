@@ -13,6 +13,7 @@ import org.json.JSONObject
 class LanPeerClient {
     @Volatile private var socket: Socket? = null
     @Volatile private var session: SecurePeerSession? = null
+    @Volatile private var pendingSocket: Socket? = null
     private val connecting = AtomicBoolean(false)
     private val connectionGeneration = AtomicLong(0)
     private val stateLock = Any()
@@ -29,6 +30,11 @@ class LanPeerClient {
             var candidate: Socket? = null
             try {
                 candidate = Socket()
+                pendingSocket = candidate
+                if (attemptGeneration != connectionGeneration.get()) {
+                    candidate.close()
+                    return@Thread
+                }
                 candidate.connect(InetSocketAddress(host.trim(), port), 3_000)
                 val key = SecurePairingProtocol.authenticateClient(candidate, pairingCode)
                 if (key == null) {
@@ -84,6 +90,7 @@ class LanPeerClient {
                 runCatching { candidate?.close() }
                 onResult("连接失败：${e.localizedMessage ?: "网络错误"}")
             } finally {
+                if (pendingSocket === candidate) pendingSocket = null
                 connecting.set(false)
             }
         }, "PhoneBridge-pair-client").start()
@@ -98,6 +105,8 @@ class LanPeerClient {
         connectionGeneration.incrementAndGet()
         val oldSession: SecurePeerSession?
         val oldSocket: Socket?
+        val pending = pendingSocket
+        pendingSocket = null
         synchronized(stateLock) {
             oldSession = session
             oldSocket = socket
@@ -106,5 +115,6 @@ class LanPeerClient {
         }
         runCatching { oldSession?.close() }
         runCatching { oldSocket?.close() }
+        if (pending !== oldSocket) runCatching { pending?.close() }
     }
 }
