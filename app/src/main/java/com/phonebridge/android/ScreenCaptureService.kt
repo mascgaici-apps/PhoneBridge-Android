@@ -73,6 +73,9 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         } catch (failure: Exception) {
             android.util.Log.e("PhoneBridgeCapture", "Unable to start screen capture", failure)
+            // A partially-created projection/encoder must not survive a failed startup.
+            releaseCapture(stopProjection = true)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
