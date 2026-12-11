@@ -18,11 +18,12 @@ class SecurePeerSession(
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
     private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
-    fun start() {
-        if (!started.compareAndSet(false, true)) return
+    @Synchronized fun start() {
+        if (closed.get() || !started.compareAndSet(false, true)) return
         if (!running.compareAndSet(false, true)) return
         PeerSessionRegistry.add(this)
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
@@ -87,7 +88,7 @@ class SecurePeerSession(
     }
 
     fun send(packet: JSONObject) {
-        if (!running.get() && packet.optString("type") != "CAPABILITIES") return
+        if (closed.get() || (!running.get() && packet.optString("type") != "CAPABILITIES")) return
         runCatching { channel.sendMessage(packet.toString().toByteArray(Charsets.UTF_8)) }
             .onFailure {
                 if (running.get()) onStatus("发送会话消息失败：" + (it.localizedMessage ?: "网络错误"))
@@ -95,8 +96,9 @@ class SecurePeerSession(
             }
     }
 
-    override fun close() {
-        if (!running.compareAndSet(true, false)) return
+    @Synchronized override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        running.set(false)
         PeerSessionRegistry.remove(this)
         scheduler.shutdownNow()
         runCatching { channel.close() }
