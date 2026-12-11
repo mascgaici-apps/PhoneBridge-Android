@@ -235,7 +235,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                                 if (reapplied.startsWith("exit=0")) {
                                     Thread.sleep(1000L);
                                     String confirmed = run("/system/bin/cmd", "device_state", "print-state");
-                                    String confirmedId = confirmed.contains("\\n")
+                                    String confirmedId = confirmed.contains("\n")
                                             ? confirmed.substring(confirmed.indexOf('\n') + 1).trim() : confirmed.trim();
                                     if (stateId.equals(confirmedId) && lastCoverDisplayId > 0) {
                                         run("/system/bin/am", "start", "--display",
