@@ -235,18 +235,22 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                         String activities = run("/system/bin/dumpsys", "activity", "activities");
                         boolean camera = activities.contains("com.sec.android.app.camera")
                                 || activities.contains("com.samsung.android.camera");
-                        if (awake && !locked && !camera) {
+                        if (awake && !locked && !camera
+                                && keepDualMode && stateId.equals(keepDualStateId)) {
                             String current = run("/system/bin/cmd", "device_state", "print-state");
                             String currentId = current.contains("\n")
-                                    ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
-                            if (!stateId.equals(currentId)) {
+                                    ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
+                            if (!stateId.equals(currentId)
+                                    && keepDualMode && stateId.equals(keepDualStateId)) {
                                 String reapplied = run("/system/bin/cmd", "device_state", "state", stateId);
-                                if (reapplied.startsWith("exit=0")) {
+                                if (reapplied.startsWith("exit=0")
+                                        && keepDualMode && stateId.equals(keepDualStateId)) {
                                     Thread.sleep(1000L);
                                     String confirmed = run("/system/bin/cmd", "device_state", "print-state");
                                     String confirmedId = confirmed.contains("\n")
-                                            ? confirmed.substring(confirmed.indexOf('\n') + 1).trim() : confirmed.trim();
-                                    if (stateId.equals(confirmedId) && lastCoverDisplayId > 0) {
+                                            ? confirmed.substring(confirmed.indexOf("\n") + 1).trim() : confirmed.trim();
+                                    if (stateId.equals(confirmedId) && lastCoverDisplayId > 0
+                                            && keepDualMode && stateId.equals(keepDualStateId)) {
                                         run("/system/bin/am", "start", "--display",
                                                 Integer.toString(lastCoverDisplayId), "-a",
                                                 "com.phonebridge.android.action.SHOW_COVER_MIRROR",
@@ -275,11 +279,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     }
 
     private void stopKeepDualMode() {
-        keepDualMode = false;
-        keepDualStateId = null;
-        Thread thread = keepDualThread;
-        keepDualThread = null;
-        if (thread != null) thread.interrupt();
+        synchronized (lock) {
+            keepDualMode = false;
+            keepDualStateId = null;
+            Thread thread = keepDualThread;
+            keepDualThread = null;
+            if (thread != null) thread.interrupt();
+        }
     }
 
     private String run(String... command) {
