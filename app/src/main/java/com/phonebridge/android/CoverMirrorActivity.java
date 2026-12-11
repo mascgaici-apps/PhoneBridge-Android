@@ -380,7 +380,10 @@ public final class CoverMirrorActivity extends Activity {
         float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
         float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
         if (x < offsetX || x >= offsetX + sourceWidth * scale || y < offsetY || y >= offsetY + sourceHeight * scale) return null;
-        return new float[]{(x - offsetX) / scale, (y - offsetY) / scale};
+        return new float[]{
+                Math.max(0f, Math.min(sourceWidth - 1f, (x - offsetX) / scale)),
+                Math.max(0f, Math.min(sourceHeight - 1f, (y - offsetY) / scale))
+        };
     }
     private boolean handleTouch(MotionEvent event) {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
