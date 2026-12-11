@@ -18,6 +18,8 @@ class SecureSocketChannel(
     private val isServer: Boolean
 ) : AutoCloseable {
     private val key = sessionKey.copyOf()
+    private val keyLock = Any()
+    private var keyCleared = false
     private val input = DataInputStream(socket.getInputStream())
     private val output = DataOutputStream(socket.getOutputStream())
     private val sendDirection = if (isServer) SERVER_TO_CLIENT else CLIENT_TO_SERVER
@@ -43,7 +45,7 @@ class SecureSocketChannel(
         val aad = aad(receiveDirection, counter)
         val plain = try {
             Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+                init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce))
                 updateAAD(aad)
                 doFinal(encrypted)
             }
@@ -61,7 +63,7 @@ class SecureSocketChannel(
             check(!socket.isClosed) { "PhoneBridge channel is closed" }
             val counter = sendCounter
             val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce(sendDirection, counter)))
+                init(Cipher.ENCRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce(sendDirection, counter)))
                 updateAAD(aad(sendDirection, counter))
                 doFinal(message)
             }
@@ -73,6 +75,12 @@ class SecureSocketChannel(
         }
     }
 
+    private fun secretKey(): SecretKeySpec = synchronized(keyLock) {
+        check(!keyCleared) { "PhoneBridge channel key has been cleared" }
+        // SecretKeySpec copies its input, so the temporary copy is isolated from close().
+        SecretKeySpec(key.copyOf(), "AES")
+    }
+
     private fun nonce(direction: Int, counter: Long): ByteArray =
         ByteBuffer.allocate(12).putInt(direction).putLong(counter).array()
 
@@ -80,7 +88,13 @@ class SecureSocketChannel(
         ByteBuffer.allocate(12).putInt(direction).putLong(counter).array()
 
     override fun close() {
-        key.fill(0)
+        synchronized(keyLock) {
+            if (!keyCleared) {
+                key.fill(0)
+                keyCleared = true
+            }
+        }
+        // Close outside keyLock so a blocked reader can always be interrupted.
         runCatching { socket.close() }
     }
 
