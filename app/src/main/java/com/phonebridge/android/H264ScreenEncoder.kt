@@ -4,7 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.view.Surface
 import java.util.Collections
-import java.util.IdentityHashMap
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Surface-input H.264 encoder that exposes codec config and encoded access units. */
@@ -18,7 +18,7 @@ class H264ScreenEncoder(
     private val onFailure: (String) -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
-    private val releasedCodecs = Collections.newSetFromMap(IdentityHashMap<MediaCodec, Boolean>())
+    private val releasedCodecs = Collections.newSetFromMap(WeakHashMap<MediaCodec, Boolean>())
     private val inputSurfaceReleased = AtomicBoolean(false)
     @Volatile private var codec: MediaCodec? = null
     @Volatile private var outputThread: Thread? = null
