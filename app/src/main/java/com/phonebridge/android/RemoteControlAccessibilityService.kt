@@ -108,11 +108,25 @@ class RemoteControlAccessibilityService : AccessibilityService() {
             root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
         }.getOrNull() ?: return
         if (!target.isEditable || target.isPassword || !target.isEnabled) return
+        val existing = target.text?.toString().orEmpty()
+        if (existing.length > MAX_EXISTING_FIELD_CHARS) return
+        val selectionStart = target.textSelectionStart
+        val selectionEnd = target.textSelectionEnd
+        val start = if (selectionStart in 0..existing.length) selectionStart else existing.length
+        val end = if (selectionEnd in start..existing.length) selectionEnd else start
+        val updated = existing.substring(0, start) + text + existing.substring(end)
+        if (updated.length > MAX_EXISTING_FIELD_CHARS) return
         val arguments = android.os.Bundle().apply {
-            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, updated)
         }
         runCatching {
-            target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            if (target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+                val selection = android.os.Bundle().apply {
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length)
+                    putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length)
+                }
+                target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, selection)
+            }
         }
     }
 
@@ -167,6 +181,7 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_REMOTE_TEXT_CHARS = 2_048
         private const val MAX_REMOTE_TEXT_BYTES = 8_192
+        private const val MAX_EXISTING_FIELD_CHARS = 16_384
         private const val MAX_REMOTE_CLIPBOARD_CHARS = 4_096
         private const val MAX_REMOTE_CLIPBOARD_BYTES = 16_384
         @Volatile private var instance: RemoteControlAccessibilityService? = null

@@ -73,7 +73,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
         val remoteText = EditText(this).apply {
-            hint = "输入文字，发送到被控手机当前光标位置"
+            hint = "输入文字，插入到被控手机当前光标位置"
             setTextColor(Color.WHITE)
             setHintTextColor(0xFFB0B0B0.toInt())
             setSingleLine(false)
@@ -110,7 +110,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                     PeerSessionRegistry.broadcast(JSONObject()
                         .put("type", "REMOTE_TEXT_INPUT")
                         .put("text", value))
-                    status.text = "已发送文字输入命令；目标端仅在当前焦点为可编辑、非密码输入框时写入。"
+                    status.text = "已发送文字输入命令；目标端仅在当前焦点为可编辑、非密码输入框时插入，并尽量保留光标/选区。"
                     remoteText.text?.clear()
                 } else {
                     status.text = "请输入文字（最多 2048 个字符），不能发送空内容。"
