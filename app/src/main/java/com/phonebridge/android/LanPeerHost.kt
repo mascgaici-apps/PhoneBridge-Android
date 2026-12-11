@@ -25,7 +25,7 @@ class LanPeerHost(context: Context) {
     private val executor = Executors.newSingleThreadExecutor()
     private val running = AtomicBoolean(false)
     val pairingCode: String = SecurePairingProtocol.newPairingCode()
-    private val authenticatedSessions = ConcurrentHashMap<Socket, SecureSocketChannel>()
+    private val authenticatedSessions = ConcurrentHashMap<Socket, SecurePeerSession>()
     private val pairingCreatedAt = SystemClock.elapsedRealtime()
     private val pairingAttempts = AtomicInteger(0)
     private val pairingInProgress = AtomicBoolean(false)
@@ -91,10 +91,20 @@ class LanPeerHost(context: Context) {
                 client.soTimeout = 0
                 val channel = SecureSocketChannel(client, key, isServer = true)
                 key.fill(0)
-                authenticatedSessions[client] = channel
+                val session = SecurePeerSession(
+                    channel = channel,
+                    localRole = "HOST",
+                    onStatus = onStatus,
+                    onClosed = {
+                        authenticatedSessions.remove(client)
+                        pairingInProgress.set(false)
+                    }
+                )
+                authenticatedSessions[client] = session
                 pairingCompleted.set(true)
                 completed = true
-                onStatus("已建立经过身份验证的 AES-GCM 加密会话。配对密钥已作废；屏幕视频和远程触控指令尚未接入。")
+                onStatus("已建立 AES-GCM 加密会话，正在交换设备能力并监测连接状态。视频和远程触控仍未接入。")
+                session.start()
             } else {
                 client.close()
             }
@@ -111,7 +121,7 @@ class LanPeerHost(context: Context) {
             runCatching { manager.unregisterService(listener) }
         }
         registrationListener = null
-        authenticatedSessions.values.toList().forEach { channel -> runCatching { channel.close() } }
+        authenticatedSessions.values.toList().forEach { session -> runCatching { session.close() } }
         authenticatedSessions.clear()
         runCatching { server?.close() }
         server = null
