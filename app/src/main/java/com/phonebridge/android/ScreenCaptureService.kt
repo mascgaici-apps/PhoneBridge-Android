@@ -23,13 +23,14 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Owns one user-approved capture session and streams encoded H.264 to paired peers. */
 class ScreenCaptureService : Service() {
-    private var projection: MediaProjection? = null
+    @Volatile private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: H264ScreenEncoder? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private val frameSequence = AtomicLong(0)
     // Prevent duplicate VIDEO_STOP broadcasts when MediaProjection.onStop and onDestroy both run.
-    private var captureSessionActive = false
+    @Volatile private var captureSessionActive = false
+    private val captureGeneration = AtomicLong(0L)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,6 +70,7 @@ class ScreenCaptureService : Service() {
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
             projection = mediaProjection
             captureSessionActive = true
+            val generation = captureGeneration.incrementAndGet()
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     releaseCapture(stopProjection = false)
@@ -77,7 +79,7 @@ class ScreenCaptureService : Service() {
             }
             projectionCallback = callback
             mediaProjection.registerCallback(callback, Handler(mainLooper))
-            startCapture(mediaProjection)
+            startCapture(mediaProjection, generation)
             return START_NOT_STICKY
         } catch (failure: Exception) {
             android.util.Log.e("PhoneBridgeCapture", "Unable to start screen capture", failure)
@@ -89,7 +91,7 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun startCapture(mediaProjection: MediaProjection) {
+    private fun startCapture(mediaProjection: MediaProjection, generation: Long) {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
@@ -110,7 +112,7 @@ class ScreenCaptureService : Service() {
                 // A drain callback can finish after stop/restart. Only the projection
                 // that owns this encoder may publish frames into the current session.
                 if (projection === mediaProjection && captureSessionActive &&
-                    PeerSessionRegistry.activeSessionCount() > 0) {
+                    captureGeneration.get() == generation && PeerSessionRegistry.activeSessionCount() > 0) {
                     // A single JSON packet must remain below SecureSocketChannel's 1 MiB cap.
                     val frameId = frameSequence.incrementAndGet()
                     val parts = (bytes.size + MAX_FRAME_PART_BYTES - 1) / MAX_FRAME_PART_BYTES
@@ -131,16 +133,14 @@ class ScreenCaptureService : Service() {
             },
             onOutputFormat = { format ->
                 // Ignore late INFO_OUTPUT_FORMAT_CHANGED callbacks from a retired encoder.
-                if (projection === mediaProjection && captureSessionActive) {
-                    publishCodecConfig(format, width, height)
-                }
+                publishCodecConfigIfCurrent(mediaProjection, generation, format, width, height)
             },
             onFailure = { message ->
                 // Encoder callbacks run on the drain thread. Marshal teardown to the
                 // service thread and verify this projection still owns the capture,
                 // so a late failure cannot stop a newer user-approved session.
                 Handler(mainLooper).post {
-                    if (projection === mediaProjection) {
+                    if (projection === mediaProjection && captureGeneration.get() == generation) {
                         android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
                         releaseCapture(stopProjection = true)
                         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -160,7 +160,17 @@ class ScreenCaptureService : Service() {
         )
     }
 
-    private fun publishCodecConfig(format: MediaFormat, width: Int, height: Int) {
+    @Synchronized
+    private fun publishCodecConfigIfCurrent(
+        mediaProjection: MediaProjection,
+        generation: Long,
+        format: MediaFormat,
+        width: Int,
+        height: Int
+    ) {
+        // Serialize the ownership check and publication with releaseCapture(). A late
+        // format callback must never repopulate the peer registry after VIDEO_STOP.
+        if (projection !== mediaProjection || !captureSessionActive || captureGeneration.get() != generation) return
         fun bytes(key: String): ByteArray? {
             val source: ByteBuffer = format.getByteBuffer(key) ?: return null
             val buffer = source.duplicate()
@@ -203,6 +213,7 @@ class ScreenCaptureService : Service() {
         if (!hadCaptureSession) return
         // Flip the guard before stopping MediaProjection: its onStop callback may re-enter cleanup.
         captureSessionActive = false
+        captureGeneration.incrementAndGet()
         PeerSessionRegistry.broadcast(JSONObject().put("type", "VIDEO_STOP"))
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
