@@ -24,6 +24,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.ScrollView;
 
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -141,7 +142,10 @@ public final class CoverMirrorActivity extends Activity {
         layout.addView(inspect);
         Button restore = new Button(this); restore.setText("恢复系统自动折叠状态"); restore.setOnClickListener(v -> restoreDeviceState()); layout.addView(restore);
         Button close = new Button(this); close.setText("返回"); close.setOnClickListener(v -> finish()); layout.addView(close);
-        setContentView(layout);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(layout);
+        setContentView(scroll);
     }
 
     /** Run the Samsung state transition off the UI thread, then attach/start the cover mirror. */
