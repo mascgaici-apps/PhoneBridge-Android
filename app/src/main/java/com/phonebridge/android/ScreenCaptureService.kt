@@ -8,27 +8,26 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Owns one user-approved MediaProjection session.
- *
- * The current stage validates and maintains capture safely. Encoded network
- * transport is intentionally a separate layer and is not claimed here.
- */
+/** Owns one user-approved capture session and streams encoded H.264 to paired peers. */
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: H264ScreenEncoder? = null
     private var projectionCallback: MediaProjection.Callback? = null
-    @Volatile private var encodedFrameCount = 0L
-    @Volatile private var encodedByteCount = 0L
+    private val frameSequence = AtomicLong(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -53,11 +52,7 @@ class ScreenCaptureService : Service() {
         createNotificationChannel()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            )
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -76,10 +71,8 @@ class ScreenCaptureService : Service() {
             mediaProjection.registerCallback(callback, Handler(mainLooper))
             startCapture(mediaProjection)
             return START_NOT_STICKY
-        } catch (_: SecurityException) {
-            stopSelf()
-            return START_NOT_STICKY
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            android.util.Log.e("PhoneBridgeCapture", "Unable to start screen capture", failure)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -89,20 +82,30 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        // AVC encoders commonly require even dimensions.
-        val width = (metrics.widthPixels.coerceAtLeast(2) / 2) * 2
-        val height = (metrics.heightPixels.coerceAtLeast(2) / 2) * 2
+        // Cap stream size to keep key frames within the encrypted transport's message limit.
+        val scale = minOf(1f, 1280f / metrics.widthPixels.coerceAtLeast(1),
+            720f / metrics.heightPixels.coerceAtLeast(1))
+        val width = ((metrics.widthPixels * scale).toInt().coerceAtLeast(2) / 2) * 2
+        val height = ((metrics.heightPixels * scale).toInt().coerceAtLeast(2) / 2) * 2
         val density = metrics.densityDpi
 
         val h264 = H264ScreenEncoder(
             width = width,
             height = height,
-            onEncodedFrame = { bytes, _, _ ->
-                // Encoding is active and frames are drained. Secure network
-                // packetization is the next integration stage.
-                encodedFrameCount++
-                encodedByteCount += bytes.size
+            bitRate = 1_800_000,
+            frameRate = 20,
+            onEncodedFrame = { bytes, pts, flags ->
+                // A single JSON packet must remain below SecureSocketChannel's 1 MiB cap.
+                if (bytes.size <= MAX_FRAME_BYTES && PeerSessionRegistry.activeSessionCount() > 0) {
+                    PeerSessionRegistry.broadcast(JSONObject()
+                        .put("type", "VIDEO_FRAME")
+                        .put("frameId", frameSequence.incrementAndGet())
+                        .put("pts", pts)
+                        .put("flags", flags)
+                        .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                }
             },
+            onOutputFormat = { format -> publishCodecConfig(format, width, height) },
             onFailure = { message ->
                 android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
             }
@@ -110,54 +113,57 @@ class ScreenCaptureService : Service() {
         h264.start()
         encoder = h264
         virtualDisplay = mediaProjection.createVirtualDisplay(
-            "PhoneBridge-Screen",
-            width,
-            height,
-            density,
+            "PhoneBridge-Screen", width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            h264.inputSurface,
-            null,
-            Handler(mainLooper)
+            h264.inputSurface, null, Handler(mainLooper)
         )
     }
 
+    private fun publishCodecConfig(format: MediaFormat, width: Int, height: Int) {
+        fun bytes(key: String): ByteArray? {
+            val source: ByteBuffer = format.getByteBuffer(key) ?: return null
+            val buffer = source.duplicate()
+            val result = ByteArray(buffer.remaining())
+            buffer.get(result)
+            return result
+        }
+        val packet = JSONObject()
+            .put("type", "VIDEO_CONFIG")
+            .put("width", width)
+            .put("height", height)
+        bytes("csd-0")?.let { packet.put("csd0", Base64.encodeToString(it, Base64.NO_WRAP)) }
+        bytes("csd-1")?.let { packet.put("csd1", Base64.encodeToString(it, Base64.NO_WRAP)) }
+        PeerSessionRegistry.publishVideoConfig(packet)
+    }
+
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= 26) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID)
+        else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        return builder
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("PhoneBridge 正在采集屏幕")
-            .setContentText("屏幕采集已启动；停止共享可结束本次授权会话。")
-            .setOngoing(true)
-            .build()
+        return builder.setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("PhoneBridge 正在共享屏幕")
+            .setContentText("H.264 画面正在通过已配对的加密连接发送。")
+            .setOngoing(true).build()
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "屏幕共享",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(channel)
+            val channel = NotificationChannel(CHANNEL_ID, "屏幕共享", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
     }
 
     private fun releaseCapture(stopProjection: Boolean = true) {
+        PeerSessionRegistry.broadcast(JSONObject().put("type", "VIDEO_STOP"))
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { encoder?.close() }
         encoder = null
         val activeProjection = projection
         projection = null
-        projectionCallback?.let { callback ->
-            runCatching { activeProjection?.unregisterCallback(callback) }
-        }
+        projectionCallback?.let { callback -> runCatching { activeProjection?.unregisterCallback(callback) } }
         projectionCallback = null
         if (stopProjection) runCatching { activeProjection?.stop() }
     }
@@ -174,5 +180,6 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "phonebridge_screen_capture"
         private const val NOTIFICATION_ID = 4103
+        private const val MAX_FRAME_BYTES = 700_000
     }
 }
