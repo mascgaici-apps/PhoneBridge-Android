@@ -3,7 +3,7 @@ package com.phonebridge.android;
 import android.view.SurfaceControl;
 
 interface ICoverMirrorService {
-    String startCoverMirror();
+    String startCoverMirror(int displayId);
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight);
     String detachCoverSurface();
     String tap(int x, int y);
