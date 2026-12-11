@@ -25,16 +25,20 @@ class SecurePeerSession(
     @Synchronized fun start(): Boolean {
         if (closed.get() || !started.compareAndSet(false, true)) return false
         if (!running.compareAndSet(false, true)) return false
-        send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
-            .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
-            .put("videoCodec", "H264").put("remoteInput", "ACCESSIBILITY_REQUIRED")
-            .put("device", android.os.Build.MODEL))
-        if (!running.get()) return false
-        // Registration and cached-config replay are atomic with respect to stream broadcasts.
-        PeerSessionRegistry.addWithLatestVideoConfig(this)
-        if (!running.get()) return false
-        Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
         try {
+            send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
+                .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
+                .put("videoCodec", "H264").put("remoteInput", "ACCESSIBILITY_REQUIRED")
+                .put("device", android.os.Build.MODEL))
+            if (!running.get()) return false
+
+            // Registration and cached-config replay are atomic with respect to stream broadcasts.
+            PeerSessionRegistry.addWithLatestVideoConfig(this)
+            if (!running.get()) return false
+
+            // A failed reader-thread start must not leave a registered session without
+            // a reader or heartbeat task. The catch below closes the channel and registry entry.
+            Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
             scheduler.scheduleAtFixedRate({
                 if (!running.get()) return@scheduleAtFixedRate
                 if (SystemClock.elapsedRealtime() - lastPongAt.get() > HEARTBEAT_TIMEOUT_MS) {
@@ -44,11 +48,16 @@ class SecurePeerSession(
                     send(JSONObject().put("type", "PING").put("at", SystemClock.elapsedRealtime()))
                 }
             }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS)
-        } catch (failure: java.util.concurrent.RejectedExecutionException) {
-            close()
+            return running.get() && !closed.get()
+        } catch (failure: Throwable) {
+            // Includes thread creation failures and scheduler rejection. Do not leave a
+            // half-started session in PeerSessionRegistry or in the owning client/host.
+            runCatching { close() }
+            runCatching {
+                onStatus("安全会话启动失败：" + (failure.localizedMessage ?: "线程或调度器不可用"))
+            }
             return false
         }
-        return running.get() && !closed.get()
     }
 
     private fun readLoop() {
