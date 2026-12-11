@@ -264,11 +264,13 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (destroyed.get()) return
+        // Queue decoder creation before publishing the callback. Otherwise a concurrent
+        // VIDEO_CONFIG can enter the worker first and be consumed before decoder exists.
+        enqueueCriticalWorker {
+            if (holder.surface.isValid && !destroyed.get()) decoder = H264ScreenDecoder(holder.surface)
+        }
         incomingVideoHandlerToken = PeerSessionRegistry.registerIncomingVideoPacketHandler { packet ->
             if (!destroyed.get()) enqueueVideoPacket(packet)
-        }
-        enqueueCriticalWorker {
-            if (holder.surface.isValid) decoder = H264ScreenDecoder(holder.surface)
         }
         PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueCriticalWorker { handlePacket(config) } }
         status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
