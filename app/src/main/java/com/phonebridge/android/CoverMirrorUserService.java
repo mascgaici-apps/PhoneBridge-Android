@@ -54,8 +54,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     }
 
     private void appendSection(StringBuilder target, String title, String value) {
-        if (target.length() > 0) target.append("\\n\\n");
-        target.append("=== ").append(title).append(" ===\\n").append(value == null ? "(no output)" : value);
+        if (target.length() > 0) target.append("\n\n");
+        target.append("=== ").append(title).append(" ===\n").append(value == null ? "(no output)" : value);
     }
 
     /** Keep only display/input mapping lines so the cover UI is not flooded by full dumpsys output. */
@@ -67,7 +67,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         for (String line : lines) {
             if (!pattern.matcher(line).find()) continue;
             if (filtered.length() + line.length() + 1 > maxChars) {
-                filtered.append("\\n[truncated]");
+                filtered.append("\n[truncated]");
                 break;
             }
             filtered.append(line).append('\n');
@@ -77,7 +77,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     private String limitDiagnosticText(String value, int maxChars) {
         if (value == null || value.length() <= maxChars) return value;
-        return value.substring(0, maxChars) + "\\n[report truncated]";
+        return value.substring(0, maxChars) + "\n[report truncated];
     }
 
     /**
