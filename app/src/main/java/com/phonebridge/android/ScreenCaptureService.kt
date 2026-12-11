@@ -128,7 +128,17 @@ class ScreenCaptureService : Service() {
             },
             onOutputFormat = { format -> publishCodecConfig(format, width, height) },
             onFailure = { message ->
-                android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
+                // Encoder callbacks run on the drain thread. Marshal teardown to the
+                // service thread and verify this projection still owns the capture,
+                // so a late failure cannot stop a newer user-approved session.
+                Handler(mainLooper).post {
+                    if (projection === mediaProjection) {
+                        android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
+                        releaseCapture(stopProjection = true)
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
             }
         )
         // Publish ownership before start(): if codec startup fails part-way through,
