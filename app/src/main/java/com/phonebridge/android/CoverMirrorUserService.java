@@ -15,11 +15,15 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private static final String SOURCE_DISPLAY_ID = "0";
     private final Object lock = new Object();
     private Object activeMirror;
+    private volatile boolean keepDualMode;
+    private volatile int lastCoverDisplayId = -1;
+    private Thread keepDualThread;
 
     public CoverMirrorUserService() { }
 
     @Override public String startCoverMirror(int displayId) {
         if (displayId <= 0) return "未找到可用的外屏 Display ID";
+        lastCoverDisplayId = displayId;
         String enabled = run("/system/bin/cmd", "display", "enable-display", Integer.toString(displayId));
         if (!enabled.startsWith("exit=0")) return "外屏启用失败：" + enabled;
         try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
@@ -72,11 +76,15 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
             return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
         }
-        return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。";
+        if ("dual".equals(mode)) startKeepDualMode(targetId);
+        else stopKeepDualMode();
+        return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。" +
+                ("dual".equals(mode) ? "；已启用唤醒后自动恢复双屏状态。" : "");
     }
 
     /** Clears both runtime and base-state overrides; reboot also clears these volatile overrides. */
     @Override public String resetDeviceState() {
+        stopKeepDualMode();
         String state = run("/system/bin/cmd", "device_state", "state", "reset");
         run("/system/bin/cmd", "device_state", "base-state", "reset");
         if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
@@ -199,6 +207,70 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2), Integer.toString(y2), Integer.toString(Math.max(80, Math.min(1500, durationMs))));
     }
     @Override public String keyEvent(int keyCode) { return run("/system/bin/input", "keyboard", "-d", SOURCE_DISPLAY_ID, "keyevent", Integer.toString(keyCode)); }
+
+    /**
+     * Samsung may drop the concurrent state on screen-off. Re-apply it after wake/unlock,
+     * matching the documented flip-ctl behavior, and reopen the cover mirror host if needed.
+     */
+    private void startKeepDualMode(String stateId) {
+        synchronized (lock) {
+            keepDualMode = true;
+            if (keepDualThread != null && keepDualThread.isAlive()) return;
+            keepDualThread = new Thread(() -> {
+                while (keepDualMode && !Thread.currentThread().isInterrupted()) {
+                    try {
+                        String policy = run("/system/bin/dumpsys", "window", "policy");
+                        boolean awake = policy.contains("interactiveState=INTERACTIVE_STATE_AWAKE");
+                        boolean locked = java.util.regex.Pattern.compile(
+                                "(?m)^\\\\s*showing=true\\\\s*$").matcher(policy).find();
+                        String activities = run("/system/bin/dumpsys", "activity", "activities");
+                        boolean camera = activities.contains("com.sec.android.app.camera")
+                                || activities.contains("com.samsung.android.camera");
+                        if (awake && !locked && !camera) {
+                            String current = run("/system/bin/cmd", "device_state", "print-state");
+                            String currentId = current.contains("\\n")
+                                    ? current.substring(current.indexOf('\\n') + 1).trim() : current.trim();
+                            if (!stateId.equals(currentId)) {
+                                String reapplied = run("/system/bin/cmd", "device_state", "state", stateId);
+                                if (reapplied.startsWith("exit=0")) {
+                                    Thread.sleep(1000L);
+                                    String confirmed = run("/system/bin/cmd", "device_state", "print-state");
+                                    String confirmedId = confirmed.contains("\\n")
+                                            ? confirmed.substring(confirmed.indexOf('\\n') + 1).trim() : confirmed.trim();
+                                    if (stateId.equals(confirmedId) && lastCoverDisplayId > 0) {
+                                        run("/system/bin/am", "start", "--display",
+                                                Integer.toString(lastCoverDisplayId), "-a",
+                                                "com.phonebridge.android.action.SHOW_COVER_MIRROR",
+                                                "-n", COMPONENT);
+                                    }
+                                }
+                            }
+                        }
+                        Thread.sleep(2000L);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    } catch (Throwable failure) {
+                        Log.w(TAG, "Dual display keep-alive check failed", failure);
+                        try { Thread.sleep(5000L); }
+                        catch (InterruptedException interrupted) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+            }, "PhoneBridge-DualStateKeepAlive");
+            keepDualThread.setDaemon(true);
+            keepDualThread.start();
+        }
+    }
+
+    private void stopKeepDualMode() {
+        keepDualMode = false;
+        Thread thread = keepDualThread;
+        keepDualThread = null;
+        if (thread != null) thread.interrupt();
+    }
 
     private String run(String... command) {
         try {
