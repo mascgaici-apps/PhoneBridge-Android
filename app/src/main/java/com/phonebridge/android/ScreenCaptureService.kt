@@ -8,12 +8,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -27,10 +25,10 @@ import android.view.WindowManager
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
-    private var imageReader: ImageReader? = null
-    private var imageThread: HandlerThread? = null
+    private var encoder: H264ScreenEncoder? = null
     private var projectionCallback: MediaProjection.Callback? = null
-    private var frameCount = 0L
+    @Volatile private var encodedFrameCount = 0L
+    @Volatile private var encodedByteCount = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -91,32 +89,35 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels.coerceAtLeast(1)
-        val height = metrics.heightPixels.coerceAtLeast(1)
+        // AVC encoders commonly require even dimensions.
+        val width = (metrics.widthPixels.coerceAtLeast(2) / 2) * 2
+        val height = (metrics.heightPixels.coerceAtLeast(2) / 2) * 2
         val density = metrics.densityDpi
 
-        imageThread = HandlerThread("PhoneBridge-Capture").also { it.start() }
-        val handler = Handler(imageThread!!.looper)
-        imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 2)
-        imageReader?.setOnImageAvailableListener({ reader ->
-            // Drain frames promptly. The encoder/transport layer will consume
-            // image buffers in a later stage; never retain Image instances.
-            while (true) {
-                val image = runCatching { reader.acquireLatestImage() }.getOrNull() ?: break
-                frameCount++
-                image.close()
+        val h264 = H264ScreenEncoder(
+            width = width,
+            height = height,
+            onEncodedFrame = { bytes, _, _ ->
+                // Encoding is active and frames are drained. Secure network
+                // packetization is the next integration stage.
+                encodedFrameCount++
+                encodedByteCount += bytes.size
+            },
+            onFailure = { message ->
+                android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
             }
-        }, handler)
-
+        )
+        h264.start()
+        encoder = h264
         virtualDisplay = mediaProjection.createVirtualDisplay(
             "PhoneBridge-Screen",
             width,
             height,
             density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader?.surface,
+            h264.inputSurface,
             null,
-            handler
+            Handler(mainLooper)
         )
     }
 
@@ -150,11 +151,8 @@ class ScreenCaptureService : Service() {
     private fun releaseCapture(stopProjection: Boolean = true) {
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
-        runCatching { imageReader?.setOnImageAvailableListener(null, null) }
-        runCatching { imageReader?.close() }
-        imageReader = null
-        imageThread?.quitSafely()
-        imageThread = null
+        runCatching { encoder?.close() }
+        encoder = null
         val activeProjection = projection
         projection = null
         projectionCallback?.let { callback ->
