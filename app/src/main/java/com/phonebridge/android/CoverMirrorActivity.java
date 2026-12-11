@@ -371,7 +371,13 @@ public final class CoverMirrorActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (isCoverHost) ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
+        if (isCoverHost) {
+            ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
+            // The vendor may remove the mirror layer while the cover host is paused or
+            // the fold state changes. Re-read the source geometry and reattach on resume.
+            main.removeCallbacks(refreshMirror);
+            main.postDelayed(refreshMirror, 180L);
+        }
     }
 
     @Override protected void onPause() {
