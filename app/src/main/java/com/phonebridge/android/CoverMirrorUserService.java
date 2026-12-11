@@ -330,14 +330,54 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     }
 
     private String run(String... command) {
+        Process process = null;
+        Thread outputReader = null;
+        java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
         try {
-            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-            StringBuilder out = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line; while ((line = reader.readLine()) != null) out.append(line).append('\n');
+            process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            final Process activeProcess = process;
+            outputReader = new Thread(() -> {
+                try (java.io.InputStream input = activeProcess.getInputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        synchronized (captured) {
+                            int remaining = 65536 - captured.size();
+                            if (remaining > 0) captured.write(buffer, 0, Math.min(count, remaining));
+                        }
+                        // Continue draining after the capture limit so the child cannot block on a full pipe.
+                    }
+                } catch (Exception ignored) { }
+            }, "PhoneBridge-shell-output");
+            outputReader.setDaemon(true);
+            outputReader.start();
+
+            if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(250, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return "ERROR: 命令执行超时（5秒），已终止：" + String.join(" ", command) + outputSuffix(captured);
             }
-            int code = process.waitFor();
-            return "exit=" + code + (out.length() == 0 ? "" : "\n" + out.toString().trim());
-        } catch (Exception error) { return "ERROR: " + error.getClass().getSimpleName() + ": " + error.getMessage(); }
+            outputReader.join(250L);
+            return "exit=" + process.exitValue() + outputSuffix(captured);
+        } catch (InterruptedException interrupted) {
+            if (process != null) process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            return "ERROR: 命令执行被中断：" + String.join(" ", command);
+        } catch (Exception error) {
+            if (process != null) process.destroyForcibly();
+            return "ERROR: " + error.getClass().getSimpleName() + ": " + error.getMessage();
+        } finally {
+            if (process != null) {
+                try { process.getInputStream().close(); } catch (Exception ignored) { }
+            }
+            if (outputReader != null && outputReader.isAlive()) outputReader.interrupt();
+        }
+    }
+
+    private String outputSuffix(java.io.ByteArrayOutputStream captured) {
+        synchronized (captured) {
+            if (captured.size() == 0) return "";
+            return "\n" + captured.toString(java.nio.charset.StandardCharsets.UTF_8).trim();
+        }
     }
 }
