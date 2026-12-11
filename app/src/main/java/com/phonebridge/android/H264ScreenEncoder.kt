@@ -16,8 +16,10 @@ class H264ScreenEncoder(
     private val onFailure: (String) -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
-    private var codec: MediaCodec? = null
-    private var outputThread: Thread? = null
+    private val codecReleased = AtomicBoolean(false)
+    private val inputSurfaceReleased = AtomicBoolean(false)
+    @Volatile private var codec: MediaCodec? = null
+    @Volatile private var outputThread: Thread? = null
     lateinit var inputSurface: Surface
         private set
 
@@ -33,6 +35,8 @@ class H264ScreenEncoder(
             }
         }
         val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        codecReleased.set(false)
+        inputSurfaceReleased.set(false)
         try {
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             inputSurface = encoder.createInputSurface()
@@ -41,8 +45,9 @@ class H264ScreenEncoder(
             running.set(true)
             outputThread = Thread({ drain(encoder) }, "PhoneBridge-H264-encoder").also { it.start() }
         } catch (failure: Exception) {
-            runCatching { encoder.stop() }
-            encoder.release()
+            running.set(false)
+            releaseInputSurface()
+            releaseCodec(encoder)
             throw failure
         }
     }
@@ -71,17 +76,42 @@ class H264ScreenEncoder(
             }
         } catch (failure: Exception) {
             if (running.get()) onFailure(failure.localizedMessage ?: "H.264 encoder stopped")
+        } finally {
+            running.set(false)
+            // The drain thread owns codec teardown. If close() times out while a
+            // callback is still running, this prevents releasing MediaCodec
+            // underneath that callback or a subsequent releaseOutputBuffer().
+            releaseCodec(encoder)
+            if (outputThread === Thread.currentThread()) outputThread = null
         }
     }
 
     override fun close() {
-        if (!running.compareAndSet(true, false)) return
-        runCatching { outputThread?.join(500) }
-        outputThread = null
-        runCatching { inputSurface.release() }
-        runCatching { codec?.stop() }
-        runCatching { codec?.release() }
-        codec = null
+        running.set(false)
+        releaseInputSurface()
+        val worker = outputThread
+        if (worker != null && worker !== Thread.currentThread()) {
+            runCatching { worker.join(500) }
+        }
+        // If the worker has exited, it has already released the codec in its
+        // finally block. If it is still active, it will release it on exit.
+        if (worker == null || !worker.isAlive) {
+            codec?.let(::releaseCodec)
+            outputThread = null
+        }
+    }
+
+    private fun releaseInputSurface() {
+        if (inputSurfaceReleased.compareAndSet(false, true) && this::inputSurface.isInitialized) {
+            runCatching { inputSurface.release() }
+        }
+    }
+
+    private fun releaseCodec(encoder: MediaCodec) {
+        if (!codecReleased.compareAndSet(false, true)) return
+        runCatching { encoder.stop() }
+        runCatching { encoder.release() }
+        if (codec === encoder) codec = null
     }
 
     private object MediaCodecInfoCompat {
