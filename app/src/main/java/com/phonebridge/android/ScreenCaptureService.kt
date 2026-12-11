@@ -49,15 +49,15 @@ class ScreenCaptureService : Service() {
         }
         if (projection != null) return START_NOT_STICKY
 
-        createNotificationChannel()
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-
         try {
+            createNotificationChannel()
+            val notification = buildNotification()
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
             projection = mediaProjection
@@ -123,8 +123,10 @@ class ScreenCaptureService : Service() {
                 android.util.Log.e("PhoneBridgeCapture", "H.264 encoder failed: $message")
             }
         )
-        h264.start()
+        // Publish ownership before start(): if codec startup fails part-way through,
+        // releaseCapture() can still close the encoder and its input surface.
         encoder = h264
+        h264.start()
         virtualDisplay = mediaProjection.createVirtualDisplay(
             "PhoneBridge-Screen", width, height, density,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
