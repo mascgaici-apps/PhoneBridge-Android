@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.MotionEvent
+import android.widget.Button
 import android.widget.TextView
 import android.widget.LinearLayout
 import android.graphics.Color
@@ -19,6 +21,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var decoder: H264ScreenDecoder? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var configured = false
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchDownAt = 0L
     private var pendingFrameId = -1L
     private var pendingChunkCount = 0
     private var receivedChunks = 0
@@ -32,6 +37,39 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         status = TextView(this).apply { text = "等待已配对设备发送画面…"; setTextColor(Color.WHITE); textSize = 16f; setPadding(20, 18, 20, 18) }
         surfaceView = SurfaceView(this).apply { holder.addCallback(this@ScreenViewerActivity) }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("BACK", "HOME", "RECENTS").forEach { action ->
+            controls.addView(Button(this).apply {
+                text = action
+                isAllCaps = false
+                setOnClickListener {
+                    PeerSessionRegistry.broadcast(JSONObject().put("type", "REMOTE_GLOBAL_ACTION").put("action", action))
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        surfaceView.setOnTouchListener { view, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchDownX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    touchDownY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    touchDownAt = android.os.SystemClock.elapsedRealtime()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val x1 = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val y1 = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    PeerSessionRegistry.broadcast(JSONObject()
+                        .put("type", "REMOTE_GESTURE")
+                        .put("x0", touchDownX).put("y0", touchDownY)
+                        .put("x1", x1).put("y1", y1)
+                        .put("durationMs", (android.os.SystemClock.elapsedRealtime() - touchDownAt).coerceIn(60L, 900L)))
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
         root.addView(surfaceView, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
@@ -40,7 +78,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         decoder = H264ScreenDecoder(holder.surface)
         PeerSessionRegistry.onIncomingVideoPacket = { packet -> worker.execute { handlePacket(packet) } }
         PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> worker.execute { handlePacket(config) } }
-        status.text = "接收窗口已就绪；等待视频流配置…"
+        status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
     }
 
     private fun handlePacket(packet: JSONObject) {
