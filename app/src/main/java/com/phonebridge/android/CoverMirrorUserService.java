@@ -73,7 +73,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         try { Thread.sleep(700L); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
         String current = run("/system/bin/cmd", "device_state", "print-state");
-                                    ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
+        String currentValue = current.contains("\n")
+                ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
         if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
             return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
         }
@@ -87,8 +88,11 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String resetDeviceState() {
         stopKeepDualMode();
         String state = run("/system/bin/cmd", "device_state", "state", "reset");
-        run("/system/bin/cmd", "device_state", "base-state", "reset");
         if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
+        String baseState = run("/system/bin/cmd", "device_state", "base-state", "reset");
+        if (!baseState.startsWith("exit=0")) {
+            return "ERROR: 运行时状态已重置，但基础状态重置失败：" + baseState;
+        }
         try { Thread.sleep(700L); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 恢复等待被中断"; }
         return "OK: 已清除 PhoneBridge 设备状态覆盖；" +
