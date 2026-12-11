@@ -1,0 +1,94 @@
+package com.phonebridge.android
+
+import android.os.SystemClock
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/** Authenticated peer message loop; video frames and remote input are separate stages. */
+class SecurePeerSession(
+    private val channel: SecureSocketChannel,
+    private val localRole: String,
+    private val onStatus: (String) -> Unit = {},
+    private val onMessage: (JSONObject) -> Unit = {}
+) : AutoCloseable {
+    private val running = AtomicBoolean(false)
+    private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+        send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
+            .put("role", localRole).put("screenCapture", true)
+            .put("videoCodec", "H264_PENDING").put("remoteInput", "NOT_AVAILABLE")
+            .put("device", android.os.Build.MODEL))
+        Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
+        scheduler.scheduleAtFixedRate({
+            if (!running.get()) return@scheduleAtFixedRate
+            if (SystemClock.elapsedRealtime() - lastPongAt.get() > HEARTBEAT_TIMEOUT_MS) {
+                onStatus("对端心跳超时，安全会话已断开。")
+                close()
+            } else {
+                send(JSONObject().put("type", "PING").put("at", SystemClock.elapsedRealtime()))
+            }
+        }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun readLoop() {
+        try {
+            while (running.get()) {
+                val packet = JSONObject(String(channel.readMessage(), Charsets.UTF_8))
+                when (packet.optString("type")) {
+                    "PING" -> send(JSONObject().put("type", "PONG").put("at", packet.optLong("at"))
+                        .put("receivedAt", SystemClock.elapsedRealtime()))
+                    "PONG" -> lastPongAt.set(SystemClock.elapsedRealtime())
+                    "CAPABILITIES" -> {
+                        val version = packet.optInt("protocol", -1)
+                        if (version != PROTOCOL_VERSION) {
+                            onStatus("对端协议版本不兼容（" + version + "）。")
+                            close()
+                            return
+                        }
+                        onStatus("安全会话在线；对端：" + packet.optString("device", "Android") +
+                            "，角色：" + packet.optString("role", "未知") +
+                            "。视频编码和远程输入仍待接入。")
+                        onMessage(packet)
+                    }
+                    "CLOSE" -> {
+                        onStatus("对端主动结束了安全会话。")
+                        close()
+                        return
+                    }
+                    else -> onMessage(packet)
+                }
+            }
+        } catch (e: Exception) {
+            if (running.get()) onStatus("安全会话已断开：" + (e.localizedMessage ?: "连接关闭"))
+            close()
+        }
+    }
+
+    fun send(packet: JSONObject) {
+        if (!running.get() && packet.optString("type") != "CAPABILITIES") return
+        runCatching { channel.sendMessage(packet.toString().toByteArray(Charsets.UTF_8)) }
+            .onFailure {
+                if (running.get()) onStatus("发送会话消息失败：" + (it.localizedMessage ?: "网络错误"))
+                close()
+            }
+    }
+
+    override fun close() {
+        if (!running.compareAndSet(true, false)) return
+        scheduler.shutdownNow()
+        runCatching { channel.close() }
+    }
+
+    companion object {
+        private const val PROTOCOL_VERSION = 1
+        private const val HEARTBEAT_INTERVAL_MS = 5_000L
+        private const val HEARTBEAT_TIMEOUT_MS = 20_000L
+    }
+}
