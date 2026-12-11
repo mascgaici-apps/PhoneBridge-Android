@@ -23,6 +23,17 @@ object PeerSessionRegistry {
         return incomingVideoHandlerToken
     }
 
+    @Synchronized fun registerIncomingVideoPacketHandlerWithLatestConfig(
+        handler: (JSONObject) -> Unit
+    ): Pair<Long, JSONObject?> {
+        incomingVideoHandlerToken += 1L
+        incomingVideoHandler = handler
+        // Capture the cache under the same monitor used by dispatch(). A packet
+        // arriving before registration is represented here; one arriving after
+        // registration is delivered to the newly-installed handler.
+        return incomingVideoHandlerToken to incomingVideoConfig?.let { JSONObject(it.toString()) }
+    }
+
     @Synchronized fun unregisterIncomingVideoPacketHandler(token: Long) {
         if (incomingVideoHandlerToken == token) incomingVideoHandler = null
     }
