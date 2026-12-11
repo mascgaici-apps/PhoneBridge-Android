@@ -301,7 +301,11 @@ public final class CoverMirrorActivity extends Activity {
     }
     private void readSourceSize() {
         Display source = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
-        if (source == null) return;
+        if (source == null) {
+            sourceWidth = 0;
+            sourceHeight = 0;
+            return;
+        }
         DisplayMetrics metrics = new DisplayMetrics();
         source.getRealMetrics(metrics);
         sourceWidth = metrics.widthPixels;
@@ -374,9 +378,16 @@ public final class CoverMirrorActivity extends Activity {
         if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; downInsideImage = false; return true; }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (!downInsideImage) return true;
-            // A rotation or relayout during a finger gesture changes the mirror's
-            // fit-rect transform. Never inject coordinates calculated across two geometries.
-            if (gestureSourceWidth != sourceWidth || gestureSourceHeight != sourceHeight
+            // Re-read the live source geometry at UP as well: a display change can
+            // happen before DisplayListener delivery, while this gesture is active.
+            readSourceSize();
+            // A rotation, source resize, host relayout, or invalidated mirror during
+            // a finger gesture changes the fit-rect transform. Never inject mixed coordinates.
+            if (!mirrorGeometryReady
+                    || attachedSourceWidth != sourceWidth || attachedSourceHeight != sourceHeight
+                    || attachedSourceRotation != sourceRotation
+                    || attachedHostWidth != surface.getWidth() || attachedHostHeight != surface.getHeight()
+                    || gestureSourceWidth != sourceWidth || gestureSourceHeight != sourceHeight
                     || gestureSourceRotation != sourceRotation
                     || gestureHostWidth != surface.getWidth() || gestureHostHeight != surface.getHeight()) {
                 downInsideImage = false;
