@@ -84,7 +84,9 @@ class ExternalDesktopActivity : Activity() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
+        val previousDensity = desktopDensity
         desktopDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+        val densityChanged = kotlin.math.abs(previousDensity - desktopDensity) > 0.001f
         val widthDp = metrics.widthPixels / desktopDensity
         appColumns = when {
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
@@ -93,7 +95,15 @@ class ExternalDesktopActivity : Activity() {
             widthDp >= 900f -> 5
             else -> 4
         }
-        status.text = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · ${appColumns}列 · DeX 风格桌面（非三星原生 DeX）"
+        val displayStatus = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · ${appColumns}列 · DeX 风格桌面（非三星原生 DeX）"
+        if (densityChanged && ::status.isInitialized) {
+            // Rebuild dimensions after a density switch; merely changing dp() would
+            // leave existing padding and button heights measured at the old density.
+            buildDesktop()
+            status.text = displayStatus
+            return
+        }
+        status.text = displayStatus
         if (::appContainer.isInitialized) populateApps()
     }
 
