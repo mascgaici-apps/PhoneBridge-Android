@@ -3,7 +3,6 @@ package com.phonebridge.android
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.os.Bundle
 import android.os.Build
@@ -85,7 +84,7 @@ class ExternalDesktopActivity : Activity() {
         appContainer.removeAllViews()
         if (desktopDisplayId == 0) return
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcherIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        val apps = packageManager.queryIntentActivities(launcherIntent, 0)
             .distinctBy { it.activityInfo.packageName }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
         if (apps.isEmpty()) {
