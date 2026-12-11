@@ -166,12 +166,12 @@ public final class CoverMirrorActivity extends Activity {
             try {
                 String state = service.setDeviceState("dual");
                 if (state == null || !state.startsWith("OK:")) {
-                    main.post(() -> updateStatus("双屏逻辑状态未启用：\\n" + state));
+                    main.post(() -> updateStatus("双屏逻辑状态未启用：\n" + state));
                     return;
                 }
                 if (isCoverHost) {
                     main.postDelayed(() -> {
-                        updateStatus(state + "\\n正在附着主逻辑屏幕画面……");
+                        updateStatus(state + "\n正在附着主逻辑屏幕画面……");
                         attachWhenReady();
                     }, 700L);
                 } else {
@@ -179,7 +179,7 @@ public final class CoverMirrorActivity extends Activity {
                     String launched = targetDisplay > 0
                             ? service.startCoverMirror(targetDisplay)
                             : "未识别到 Flex Window 外屏；请查看显示设备诊断。";
-                    main.post(() -> updateStatus(state + "\\n" + launched));
+                    main.post(() -> updateStatus(state + "\n" + launched));
                     main.postDelayed(() -> finish(), 900L);
                 }
             } catch (Exception error) {
