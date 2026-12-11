@@ -56,14 +56,16 @@ Subsections:
 
 ## Current implementation status
 
-The current branch contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD) with a TCP protocol-banner check, a Samsung Flex Window App Widget entry point, a guided cover-screen setup page, and a persistent fixed-folded/no-inner-panel profile. Screen sharing now has a user-approved MediaProjection foreground service that creates a virtual display and drains captured frames while the session is active; Android 14+ foreground-service requirements are declared and the session is stopped cleanly. This is capture-pipeline groundwork only: frames are not yet encoded or sent to the peer. The device profile does not itself unlock Samsung cover-screen routing. Discovery is not yet pairing: there is no authenticated encrypted session or remote-input transport in this build. Cover-display routing and work-mode switching are also not yet implemented because they require device/vendor capability work.
+The current branch contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD) with a TCP protocol-banner check, a Samsung Flex Window App Widget entry point, a guided cover-screen setup page, and a persistent fixed-folded/no-inner-panel profile. Screen sharing now has a user-approved MediaProjection foreground service that creates a virtual display and drains captured frames while the session is active; Android 14+ foreground-service requirements are declared and the session is stopped cleanly. This is capture-pipeline groundwork only: frames are not yet encoded or sent to the peer. The device profile does not itself unlock Samsung cover-screen routing. Dual-phone pairing now includes a 256-bit random pairing secret, ephemeral P-256 ECDH, HMAC transcript authentication, and an AES-256-GCM framed socket channel with strict sequence checks. The client UI supports manual IP, port, and pairing-secret entry. The encrypted channel is established and retained, but no screen-video or remote-input messages are sent yet. Cover-display routing and work-mode switching are also not yet implemented because they require device/vendor capability work.
 
 ## Milestones
 
 - [x] Establish Android Gradle project structure and CI workflow.
 - [x] Define three top-level modules and consolidate related submenus.
 - [x] Add the first local-network service-discovery layer for dual-phone workflows.
-- [ ] Implement authenticated encrypted pairing and remote-input transport.
+- [x] Implement explicit high-entropy pairing with ephemeral ECDH and transcript authentication.
+- [x] Add an AES-256-GCM framed socket channel with ordered, replay-resistant message sequencing.
+- [ ] Connect the encrypted session to screen-video streaming and remote-input commands.
 - [x] Add the user-approved MediaProjection foreground capture session and frame-drain pipeline.
 - [ ] Encode captured frames and stream them to the paired phone.
 - [ ] Implement inner-to-cover projection and cover-screen/touchpad interaction for supported devices.
