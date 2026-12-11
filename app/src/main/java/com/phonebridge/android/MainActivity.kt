@@ -60,7 +60,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        showHome()
+        val requestedModule = intent.getIntExtra(EXTRA_OPEN_MODULE, -1)
+        if (requestedModule in modules.indices) showModule(requestedModule) else showHome()
     }
 
     override fun onDestroy() {
@@ -320,6 +321,7 @@ class MainActivity : Activity() {
         (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        const val EXTRA_OPEN_MODULE = "com.phonebridge.android.OPEN_MODULE"
         private const val REQUEST_MEDIA_PROJECTION = 4102
     }
 }
