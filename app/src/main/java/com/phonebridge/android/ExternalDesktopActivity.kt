@@ -4,6 +4,9 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.ResolveInfo
+import android.hardware.display.DisplayManager
+import android.view.Display
+import android.util.DisplayMetrics
 import android.os.Bundle
 import android.os.Build
 import android.provider.Settings
@@ -21,6 +24,25 @@ class ExternalDesktopActivity : Activity() {
     private var desktopDisplayId = 0
     private lateinit var status: TextView
     private lateinit var appContainer: LinearLayout
+    private var displayManager: DisplayManager? = null
+    private var listenerRegistered = false
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            if (displayId == desktopDisplayId) refreshDisplayStatus()
+        }
+
+        override fun onDisplayRemoved(displayId: Int) {
+            if (displayId == desktopDisplayId) {
+                status.text = "外接显示器已断开。桌面已停止，重新连接后可从屏幕工作模式启动。"
+                finish()
+            }
+        }
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == desktopDisplayId) refreshDisplayStatus()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +50,38 @@ class ExternalDesktopActivity : Activity() {
             @Suppress("DEPRECATION")
             windowManager.defaultDisplay.displayId
         }
+        displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
         buildDesktop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!listenerRegistered) {
+            displayManager?.registerDisplayListener(displayListener, null)
+            listenerRegistered = true
+        }
+        refreshDisplayStatus()
+    }
+
+    override fun onPause() {
+        if (listenerRegistered) {
+            displayManager?.unregisterDisplayListener(displayListener)
+            listenerRegistered = false
+        }
+        super.onPause()
+    }
+
+    private fun refreshDisplayStatus() {
+        if (!::status.isInitialized || desktopDisplayId == Display.DEFAULT_DISPLAY) return
+        val display = displayManager?.getDisplay(desktopDisplayId)
+        if (display == null) {
+            status.text = "外接显示器不可用。"
+            return
+        }
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        status.text = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · DeX 风格桌面（非三星原生 DeX）"
     }
 
     private fun buildDesktop() {
