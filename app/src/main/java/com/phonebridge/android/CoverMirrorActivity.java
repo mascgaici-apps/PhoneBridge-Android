@@ -135,6 +135,10 @@ public final class CoverMirrorActivity extends Activity {
         TextView title = new TextView(this); title.setText("内屏完整画面 → Z Flip 外屏"); title.setTextSize(22); layout.addView(title);
         status = new TextView(this); status.setText("正在准备 Shizuku 授权……"); layout.addView(status);
         Button retry = new Button(this); retry.setText("重新连接并启动外屏镜像"); retry.setOnClickListener(v -> bindUserService()); layout.addView(retry);
+        Button inspect = new Button(this);
+        inspect.setText("检查 One UI 支持的折叠状态");
+        inspect.setOnClickListener(v -> inspectDeviceStates());
+        layout.addView(inspect);
         Button restore = new Button(this); restore.setText("恢复系统自动折叠状态"); restore.setOnClickListener(v -> restoreDeviceState()); layout.addView(restore);
         Button close = new Button(this); close.setText("返回"); close.setOnClickListener(v -> finish()); layout.addView(close);
         setContentView(layout);
@@ -169,6 +173,23 @@ public final class CoverMirrorActivity extends Activity {
                 main.post(() -> updateStatus("固定折叠模式启动失败：" + error.getMessage()));
             }
         }, "PhoneBridge-device-state").start();
+    }
+
+    private void inspectDeviceStates() {
+        ICoverMirrorService service = bridge;
+        if (service == null) {
+            updateStatus("系统控制服务尚未连接；请先连接 Shizuku。");
+            return;
+        }
+        updateStatus("正在读取 One UI 支持的设备状态……");
+        new Thread(() -> {
+            try {
+                String result = service.getDeviceStateStatus();
+                main.post(() -> updateStatus(result));
+            } catch (Exception error) {
+                main.post(() -> updateStatus("读取系统设备状态失败：" + error.getMessage()));
+            }
+        }, "PhoneBridge-device-state-inspect").start();
     }
 
     private void restoreDeviceState() {
