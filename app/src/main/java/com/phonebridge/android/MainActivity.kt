@@ -1,6 +1,8 @@
 package com.phonebridge.android
 
 import android.app.Activity
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
@@ -10,10 +12,14 @@ import android.widget.TextView
 
 /**
  * PhoneBridge deliberately exposes only three top-level destinations.
- * Related operations live inside their parent module to keep navigation simple.
+ * Feature screens expose working Android capabilities and clearly identify
+ * operations that still require device/vendor support.
  */
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
+    private var discovery: LanPeerDiscovery? = null
+    private var peerStatus: TextView? = null
+    private var projectionStatus: TextView? = null
 
     private data class Module(
         val title: String,
@@ -26,16 +32,16 @@ class MainActivity : Activity() {
             "双机互控 / 同屏",
             "连接两台安卓手机，在一台设备上查看并操作另一台设备。",
             listOf(
-                "设备连接" to listOf("扫描与配对设备", "输入配对码", "切换控制端 / 被控端"),
-                "同屏与远程操作" to listOf("查看对方手机屏幕", "远程点击与滑动", "返回 / 主页 / 多任务"),
-                "救援与连接" to listOf("内屏损坏救援流程", "自动重连", "安全与权限设置")
+                "设备连接" to listOf("扫描局域网设备", "配对与连接说明", "切换控制端 / 被控端"),
+                "同屏与远程操作" to listOf("请求屏幕共享授权", "远程点击与滑动", "返回 / 主页 / 多任务"),
+                "救援与连接" to listOf("内屏损坏救援流程", "连接状态与诊断", "安全与权限设置")
             )
         ),
         Module(
             "内外屏投射与触控",
             "集中管理内屏画面如何显示在外屏，以及外屏如何操作手机。",
             listOf(
-                "画面投射" to listOf("内屏投射到外屏", "无可用内屏时使用外屏"),
+                "画面投射" to listOf("内屏投射到外屏", "无可用内屏时使用外屏", "显示设备检测"),
                 "外屏操作" to listOf("外屏直接触控操作", "外屏显示与触控校准"),
                 "触控板" to listOf("外屏作为触控板控制内屏", "点击、拖动与滚动", "手势和灵敏度")
             )
@@ -46,7 +52,7 @@ class MainActivity : Activity() {
             listOf(
                 "工作模式" to listOf("双屏工作", "单内屏工作", "单外屏工作"),
                 "模式切换" to listOf("根据折叠状态自动切换", "手动切换", "切换行为设置"),
-                "显示设置" to listOf("分辨率与显示密度", "刷新率信息", "恢复默认显示设置")
+                "显示设置" to listOf("分辨率与显示密度", "刷新率信息", "设备能力诊断")
             )
         )
     )
@@ -56,6 +62,12 @@ class MainActivity : Activity() {
         showHome()
     }
 
+    override fun onDestroy() {
+        discovery?.stop()
+        discovery = null
+        super.onDestroy()
+    }
+
     private fun baseLayout(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(20), dp(20), dp(28))
@@ -63,6 +75,8 @@ class MainActivity : Activity() {
     }
 
     private fun showHome() {
+        discovery?.stop()
+        discovery = null
         root = baseLayout()
         root.addView(text("Phone Bridge", 28f, true))
         root.addView(text("简单、直接的折叠屏协作工具", 14f, false).apply {
@@ -94,6 +108,8 @@ class MainActivity : Activity() {
     }
 
     private fun showModule(index: Int) {
+        discovery?.stop()
+        discovery = null
         val module = modules[index]
         root = baseLayout()
         root.addView(Button(this).apply {
@@ -118,7 +134,7 @@ class MainActivity : Activity() {
                     text = action
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setOnClickListener { showFeatureStatus(action) }
+                    setOnClickListener { handleFeature(index, action) }
                 }, LinearLayout.LayoutParams(-1, dp(50)).apply {
                     bottomMargin = dp(7)
                 })
@@ -127,11 +143,128 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
-    private fun showFeatureStatus(feature: String) {
-        root.addView(text("$feature\n该功能尚在开发中，完成后会在这里提供具体操作。", 14f, false).apply {
-            setTextColor(0xFF8A4B08.toInt())
-            setPadding(0, dp(12), 0, dp(4))
+    private fun handleFeature(module: Int, feature: String) {
+        when {
+            feature == "扫描局域网设备" -> showPeerDiscovery()
+            feature == "请求屏幕共享授权" -> requestProjection()
+            feature == "连接状态与诊断" || feature == "设备能力诊断" ||
+                feature == "显示设备检测" -> showDiagnostics(feature)
+            feature == "配对与连接说明" -> showInformation(
+                feature,
+                "两台手机需要安装 PhoneBridge 并连接同一局域网。设备发现基础已接入；安全配对、加密会话和远程控制通道仍在开发，当前不会把发现到的设备误报为已连接。"
+            )
+            feature == "内屏损坏救援流程" -> showInformation(
+                feature,
+                "建议先在可操作的手机上完成安装与权限准备，再用局域网发现另一台设备。屏幕采集必须由被控手机本人确认；普通应用不能绕过 Android 的安全授权或保证全局触控注入。"
+            )
+            module == 1 -> showInformation(feature, externalDisplayExplanation(feature))
+            module == 2 -> showInformation(feature, displayModeExplanation(feature))
+            else -> showInformation(
+                feature,
+                "该操作需要后续的安全会话、系统授权或设备厂商接口支持。当前版本不会显示虚假的成功状态。"
+            )
+        }
+    }
+
+    private fun showPeerDiscovery() {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text("扫描局域网设备", 22f, true))
+        root.addView(text("搜索同一 Wi-Fi / 局域网内正在广播 PhoneBridge 服务的设备。发现设备不等于已完成配对。", 14f, false))
+        peerStatus = text("尚未开始扫描", 14f, false).also { root.addView(it) }
+        root.addView(Button(this).apply {
+            text = "开始扫描"
+            isAllCaps = false
+            setOnClickListener {
+                discovery?.stop()
+                discovery = LanPeerDiscovery(this@MainActivity) { peers ->
+                    runOnUiThread {
+                        val lines = if (peers.isEmpty()) "暂未发现 PhoneBridge 设备。请确认另一台设备已开启服务广播并连接同一局域网。"
+                        else peers.joinToString("\n") { "• ${it.name}\n  ${it.host}:${it.port}" }
+                        peerStatus?.text = lines
+                    }
+                }
+                peerStatus?.text = "正在扫描……"
+                discovery?.start()
+            }
         })
+        root.addView(Button(this).apply {
+            text = "停止扫描"
+            isAllCaps = false
+            setOnClickListener {
+                discovery?.stop()
+                peerStatus?.text = "扫描已停止"
+            }
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun requestProjection() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_MEDIA_PROJECTION)
+        showInformation(
+            "屏幕共享授权",
+            "Android 将显示系统授权窗口。只有用户明确同意后，应用才可以启动屏幕采集；目前已接入授权请求，实时编码和传输通道仍在开发。"
+        )
+    }
+
+    @Deprecated("Activity result is retained for compatibility with the current minimal app foundation")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_MEDIA_PROJECTION) {
+            projectionStatus?.text = if (resultCode == RESULT_OK && data != null) {
+                "已获得本次屏幕采集授权；传输服务尚未启动。"
+            } else {
+                "未获得屏幕采集授权。"
+            }
+        }
+    }
+
+    private fun showDiagnostics(title: String) {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text(title, 22f, true))
+        DeviceDiagnostics.snapshot(this).forEach { (name, value) ->
+            root.addView(text("$name：$value", 14f, false).apply {
+                setPadding(0, dp(8), 0, dp(4))
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun showInformation(title: String, message: String) {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text(title, 22f, true).apply { setPadding(0, dp(10), 0, dp(8)) })
+        root.addView(text(message, 15f, false))
+        if (title == "屏幕共享授权") {
+            projectionStatus = text("等待系统授权结果……", 14f, false).apply {
+                setPadding(0, dp(12), 0, 0)
+            }
+            root.addView(projectionStatus)
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun addBackButton() {
+        root.addView(Button(this).apply {
+            text = "← 返回"
+            isAllCaps = false
+            setOnClickListener { showHome() }
+        })
+    }
+
+    private fun externalDisplayExplanation(feature: String): String = when (feature) {
+        "显示设备检测" -> "正在读取系统可见的显示信息。是否能把内屏内容投射到外屏，取决于手机厂商的显示路由、外接显示接口和系统策略。"
+        "无可用内屏时使用外屏" -> "这是目标能力，但普通应用无法保证在内屏损坏时接管系统启动界面或自动迁移所有系统窗口；需要结合具体机型验证厂商支持。"
+        else -> "此能力需要系统显示路由或厂商专用接口。当前先明确设备限制，不会伪称普通应用已能强制切换显示或注入触控。"
+    }
+
+    private fun displayModeExplanation(feature: String): String = when (feature) {
+        "根据折叠状态自动切换" -> "设备若向普通应用开放铰链角度传感器，可读取折叠状态；真正切换内外屏仍需系统或厂商显示接口。"
+        "分辨率与显示密度" -> "当前版本提供只读设备显示诊断。修改系统分辨率 / DPI 通常需要 ADB、系统权限或厂商授权。"
+        "刷新率信息" -> "刷新率读取与可选模式检测将按设备公开的 Display.Mode 能力实现；应用不能保证强制设置所有设备的刷新率。"
+        else -> "模式入口已归入屏幕工作模式。当前应用可读取部分显示能力，但切换物理显示路由通常需要系统或厂商权限。"
     }
 
     private fun text(value: String, size: Float, bold: Boolean) = TextView(this).apply {
@@ -143,4 +276,8 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQUEST_MEDIA_PROJECTION = 4102
+    }
 }
