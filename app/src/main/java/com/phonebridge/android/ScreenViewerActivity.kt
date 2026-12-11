@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.graphics.Color
 import android.util.Base64
 import org.json.JSONObject
+import org.json.JSONArray
 import java.io.ByteArrayOutputStream
 
 /** Full-screen receiver view for an authenticated remote H.264 stream. */
@@ -35,6 +36,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var touchDownY = 0f
     private var touchDownAt = 0L
     private var touchGestureInvalid = false
+    private data class PointerTrack(val x0: Float, val y0: Float, var x1: Float, var y1: Float)
+    private val pointerTracks = LinkedHashMap<Int, PointerTrack>()
     private var pendingFrameId = -1L
     private var lastCompletedFrameId = -1L
     private var pendingChunkCount = 0
@@ -63,31 +66,48 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         surfaceView.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    touchGestureInvalid = event.pointerCount != 1
+                    touchGestureInvalid = false
+                    pointerTracks.clear()
                     touchDownX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     touchDownY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                     touchDownAt = android.os.SystemClock.elapsedRealtime()
+                    updatePointerTracks(event, view)
                     true
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    // Never reinterpret a multi-finger gesture as a single-finger tap/swipe.
-                    touchGestureInvalid = true
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP -> {
+                    if (event.pointerCount > 1) touchGestureInvalid = true
+                    updatePointerTracks(event, view)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!touchGestureInvalid && event.pointerCount == 1) {
+                    updatePointerTracks(event, view)
+                    val duration = (android.os.SystemClock.elapsedRealtime() - touchDownAt).coerceIn(60L, 900L)
+                    if (pointerTracks.size > 1) {
+                        val strokes = JSONArray()
+                        pointerTracks.values.forEach { track ->
+                            strokes.put(JSONObject()
+                                .put("x0", track.x0).put("y0", track.y0)
+                                .put("x1", track.x1).put("y1", track.y1))
+                        }
+                        PeerSessionRegistry.broadcast(JSONObject()
+                            .put("type", "REMOTE_MULTITOUCH")
+                            .put("strokes", strokes)
+                            .put("durationMs", duration))
+                    } else if (!touchGestureInvalid) {
                         val x1 = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                         val y1 = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                         PeerSessionRegistry.broadcast(JSONObject()
                             .put("type", "REMOTE_GESTURE")
                             .put("x0", touchDownX).put("y0", touchDownY)
                             .put("x1", x1).put("y1", y1)
-                            .put("durationMs", (android.os.SystemClock.elapsedRealtime() - touchDownAt).coerceIn(60L, 900L)))
+                            .put("durationMs", duration))
                     }
+                    pointerTracks.clear()
                     touchGestureInvalid = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    pointerTracks.clear()
                     touchGestureInvalid = true
                     true
                 }
@@ -100,6 +120,23 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+    }
+
+    private fun updatePointerTracks(event: MotionEvent, view: android.view.View) {
+        val width = view.width.coerceAtLeast(1).toFloat()
+        val height = view.height.coerceAtLeast(1).toFloat()
+        for (index in 0 until event.pointerCount) {
+            val pointerId = event.getPointerId(index)
+            val x = (event.getX(index) / width).coerceIn(0f, 1f)
+            val y = (event.getY(index) / height).coerceIn(0f, 1f)
+            val existing = pointerTracks[pointerId]
+            if (existing == null) {
+                if (pointerTracks.size < 5) pointerTracks[pointerId] = PointerTrack(x, y, x, y)
+            } else {
+                existing.x1 = x
+                existing.y1 = y
+            }
+        }
     }
 
     private fun enqueueWorker(task: () -> Unit) {
