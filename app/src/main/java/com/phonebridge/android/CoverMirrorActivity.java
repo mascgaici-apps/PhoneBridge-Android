@@ -58,6 +58,9 @@ public final class CoverMirrorActivity extends Activity {
     private long downAt;
     private boolean multiTouch;
     private int sourceWidth, sourceHeight, sourceRotation = Surface.ROTATION_0;
+    // A gesture must use one stable source/host geometry from DOWN through UP.
+    private int gestureSourceWidth, gestureSourceHeight, gestureSourceRotation;
+    private int gestureHostWidth, gestureHostHeight;
     private int hostDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
     private final Runnable refreshMirror = () -> attachWhenReady();
@@ -326,6 +329,11 @@ public final class CoverMirrorActivity extends Activity {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis();
+            gestureSourceWidth = sourceWidth;
+            gestureSourceHeight = sourceHeight;
+            gestureSourceRotation = sourceRotation;
+            gestureHostWidth = surface.getWidth();
+            gestureHostHeight = surface.getHeight();
             maxTouchDistance = 0f;
             multiTouch = false;
             downInsideImage = mapToSource(downX, downY) != null;
@@ -342,6 +350,15 @@ public final class CoverMirrorActivity extends Activity {
         if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; downInsideImage = false; return true; }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (!downInsideImage) return true;
+            // A rotation or relayout during a finger gesture changes the mirror's
+            // fit-rect transform. Never inject coordinates calculated across two geometries.
+            if (gestureSourceWidth != sourceWidth || gestureSourceHeight != sourceHeight
+                    || gestureSourceRotation != sourceRotation
+                    || gestureHostWidth != surface.getWidth() || gestureHostHeight != surface.getHeight()) {
+                downInsideImage = false;
+                updateStatus("屏幕方向或显示尺寸刚刚变化，本次触控已取消；请重新操作。");
+                return true;
+            }
             if (multiTouch) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
             float[] from = mapToSource(downX, downY);
             float[] to = mapToSource(event.getX(), event.getY());
