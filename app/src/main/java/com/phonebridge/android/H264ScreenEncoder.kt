@@ -5,16 +5,14 @@ import android.media.MediaFormat
 import android.view.Surface
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Surface-input H.264 encoder. Encoded access units are delivered to a callback;
- * network framing/transport is deliberately owned by the peer-session layer.
- */
+/** Surface-input H.264 encoder that exposes codec config and encoded access units. */
 class H264ScreenEncoder(
     private val width: Int,
     private val height: Int,
     private val bitRate: Int = 2_500_000,
     private val frameRate: Int = 24,
     private val onEncodedFrame: (ByteArray, Long, Int) -> Unit,
+    private val onOutputFormat: (MediaFormat) -> Unit = {},
     private val onFailure: (String) -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
@@ -56,10 +54,7 @@ class H264ScreenEncoder(
                 val index = encoder.dequeueOutputBuffer(info, 10_000)
                 when {
                     index == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        // Codec-specific data is available from outputFormat and
-                        // will be included by the transport handshake in the next stage.
-                    }
+                    index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> onOutputFormat(encoder.outputFormat)
                     index >= 0 -> {
                         val buffer = encoder.getOutputBuffer(index)
                         if (buffer != null && info.size > 0) {
