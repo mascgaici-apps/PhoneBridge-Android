@@ -158,6 +158,7 @@ class MainActivity : Activity() {
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
                 feature == "显示设备检测" -> showDiagnostics(feature)
             feature == "拆除内屏 / 固定折叠设备模式" -> showFixedFoldedMode()
+            feature == "无可用内屏时使用外屏" -> showCoverScreenSetup()
             feature == "配对与连接说明" -> showInformation(
                 feature,
                 "两台手机需要安装 PhoneBridge 并连接同一局域网。设备发现基础已接入；安全配对、加密会话和远程控制通道仍在开发，当前不会把发现到的设备误报为已连接。"
@@ -242,6 +243,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showCoverScreenSetup() {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text("在 Z Flip5 外屏添加 PhoneBridge", 22f, true))
+        root.addView(text("优先使用三星 Flex Window 小组件入口。安装 PhoneBridge 后，在外屏进入小组件页面，添加 PhoneBridge 小组件，即可从外屏直接打开双机救援或外屏功能页面。", 15f, false).apply { setPadding(0, dp(10), 0, dp(12)) })
+        root.addView(text("如果要从外屏启动完整应用，可尝试以下三星提供的方式：", 15f, true).apply { setPadding(0, 0, 0, dp(8)) })
+        root.addView(text("方式一：设置 → 高级功能 → 实验室 → 外屏可用的应用（不同 One UI 版本名称可能不同），启用 PhoneBridge。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
+        root.addView(text("方式二：安装 Good Lock，在 Life Up → MultiStar → I ♡ Galaxy Foldable → Launcher Widget 中启用启动器，并把 PhoneBridge 加入外屏启动列表。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
+        root.addView(text("重要限制：三星将 Labs / Good Lock 的部分外屏应用能力标为实验性功能，应用兼容性会随 One UI 版本变化。PhoneBridge 小组件目前负责打开对应功能页；双机远程控制、系统级触控和强制显示路由仍需后续实现与设备实测。", 13f, false).apply { setPadding(0, dp(8), 0, 0) })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
     private fun showFixedFoldedMode() {
         root = baseLayout()
         addBackButton()
