@@ -89,9 +89,23 @@ public final class CoverMirrorActivity extends Activity {
                 applyFixedFoldedState();
             } else if (isCoverHost) attachWhenReady();
             else {
-                try { int targetDisplay = findCoverDisplayId(); updateStatus(targetDisplay > 0 ? bridge.startCoverMirror(targetDisplay) : "未能识别 Flex Window 外屏；请检查显示器诊断。"); }
-                catch (Exception e) { updateStatus("启动外屏镜像失败：" + e.getMessage()); }
-                main.postDelayed(() -> finish(), 500);
+                ICoverMirrorService service = bridge;
+                new Thread(() -> {
+                    String result;
+                    try {
+                        int targetDisplay = findCoverDisplayId();
+                        result = targetDisplay > 0
+                                ? service.startCoverMirror(targetDisplay)
+                                : "未能识别 Flex Window 外屏；请检查显示器诊断。";
+                    } catch (Exception error) {
+                        result = "启动外屏镜像失败：" + error.getMessage();
+                    }
+                    String finalResult = result;
+                    main.post(() -> {
+                        updateStatus(finalResult);
+                        main.postDelayed(this::finish, 500L);
+                    });
+                }, "PhoneBridge-cover-launch").start();
             }
         }
         @Override public void onServiceDisconnected(ComponentName name) { bridge = null; bindRequested = false; }
