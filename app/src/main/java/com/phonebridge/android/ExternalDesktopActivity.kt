@@ -82,7 +82,8 @@ class ExternalDesktopActivity : Activity() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
-        val widthDp = metrics.widthPixels / resources.displayMetrics.density
+        val displayDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+        val widthDp = metrics.widthPixels / displayDensity
         appColumns = when {
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1150f -> 7
