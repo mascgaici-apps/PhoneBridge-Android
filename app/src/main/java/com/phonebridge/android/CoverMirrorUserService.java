@@ -31,7 +31,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String getDeviceStateStatus() {
         String states = run("/system/bin/cmd", "device_state", "print-states");
         String current = run("/system/bin/cmd", "device_state", "print-state");
-        return states + "\\nCurrent state: " + current;
+        return states + "\nCurrent state: " + current;
     }
 
     /**
@@ -44,7 +44,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         String states = run("/system/bin/cmd", "device_state", "print-states");
         if (!states.startsWith("exit=0")) return "ERROR: 无法读取系统折叠状态：" + states;
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
-                "identifier\\\\s*=\\\\s*(\\\\d+)\\\\s*,\\\\s*name\\\\s*=\\\\s*'([^']+)'");
+                "identifier\\s*=\\s*(\\d+)\\s*,\\s*name\\s*=\\s*'([^']+)');
         java.util.regex.Matcher matcher = pattern.matcher(states);
         String targetId = null;
         String fallbackId = null;
@@ -68,7 +68,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         try { Thread.sleep(700L); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
         String current = run("/system/bin/cmd", "device_state", "print-state");
-        String currentValue = current.contains("\\n") ? current.substring(current.indexOf('\\n') + 1).trim() : current.trim();
+        String currentValue = current.contains("\n") ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
         if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
             return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
         }
