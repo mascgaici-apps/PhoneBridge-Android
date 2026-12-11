@@ -40,7 +40,20 @@ public final class CoverMirrorActivity extends Activity {
     private float downX, downY;
     private long downAt;
     private boolean multiTouch;
-    private int sourceWidth, sourceHeight;
+    private int sourceWidth, sourceHeight, sourceRotation = Surface.ROTATION_0;
+    private int hostDisplayId = Display.INVALID_DISPLAY;
+    private boolean downInsideImage;
+    private final Runnable refreshMirror = () -> attachWhenReady();
+    private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int displayId) { }
+        @Override public void onDisplayRemoved(int displayId) { if (isCoverHost && displayId == hostDisplayId) finish(); }
+        @Override public void onDisplayChanged(int displayId) {
+            if (isCoverHost && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
+                main.removeCallbacks(refreshMirror);
+                main.postDelayed(refreshMirror, 180L);
+            }
+        }
+    };
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -65,6 +78,7 @@ public final class CoverMirrorActivity extends Activity {
         super.onCreate(state);
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
+        hostDisplayId = displayId;
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
         if (isCoverHost) buildMirrorUi();
         else buildLauncherUi();
@@ -168,7 +182,9 @@ public final class CoverMirrorActivity extends Activity {
         if (source == null) return;
         DisplayMetrics metrics = new DisplayMetrics();
         source.getRealMetrics(metrics);
-        sourceWidth = metrics.widthPixels; sourceHeight = metrics.heightPixels;
+        sourceWidth = metrics.widthPixels;
+        sourceHeight = metrics.heightPixels;
+        sourceRotation = source.getRotation();
     }
 
     private void attachWhenReady() {
@@ -178,24 +194,36 @@ public final class CoverMirrorActivity extends Activity {
         if (host == null || !host.isValid() || sourceWidth <= 0 || sourceHeight <= 0) return;
         try {
             String result = bridge.attachCoverSurface(host, surface.getWidth(), surface.getHeight(), sourceWidth, sourceHeight);
-            updateStatus(result);
+            updateStatus(result + " · 源屏 " + sourceWidth + "×" + sourceHeight + " / rotation=" + sourceRotation);
             if (result.startsWith("系统画面镜像已附着")) main.postDelayed(() -> { if (status != null) status.setVisibility(View.GONE); }, 1500);
         } catch (Exception e) { updateStatus("镜像附着失败：" + e.getMessage()); }
     }
 
     private float[] mapToSource(float x, float y) {
+        if (surface == null || sourceWidth <= 0 || sourceHeight <= 0) return null;
         float scale = Math.min(surface.getWidth() / (float) sourceWidth, surface.getHeight() / (float) sourceHeight);
         float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
         float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
-        return new float[]{Math.max(0, Math.min(sourceWidth - 1, (x - offsetX) / scale)), Math.max(0, Math.min(sourceHeight - 1, (y - offsetY) / scale))};
+        if (x < offsetX || x >= offsetX + sourceWidth * scale || y < offsetY || y >= offsetY + sourceHeight * scale) return null;
+        return new float[]{(x - offsetX) / scale, (y - offsetY) / scale};
     }
     private boolean handleTouch(MotionEvent event) {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis(); multiTouch = false; return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis();
+            multiTouch = false;
+            downInsideImage = mapToSource(downX, downY) != null;
+            return true;
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN || event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; return true; }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            if (!downInsideImage) return true;
             if (multiTouch) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
-            float[] from = mapToSource(downX, downY); float[] to = mapToSource(event.getX(), event.getY());
+            float[] from = mapToSource(downX, downY);
+            float[] to = mapToSource(event.getX(), event.getY());
+            if (from == null) return true;
+            if (to == null) to = mapToSource(Math.max(0, Math.min(surface.getWidth() - 1, event.getX())), Math.max(0, Math.min(surface.getHeight() - 1, event.getY())));
+            if (to == null) return true;
             long elapsed = System.currentTimeMillis() - downAt;
             double distance = Math.hypot(event.getX() - downX, event.getY() - downY);
             try {
@@ -209,6 +237,17 @@ public final class CoverMirrorActivity extends Activity {
     }
 
     private void updateStatus(String value) { if (status != null) { status.setVisibility(View.VISIBLE); status.setText(value); } }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (isCoverHost) ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
+    }
+
+    @Override protected void onPause() {
+        if (isCoverHost) ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displayListener);
+        main.removeCallbacks(refreshMirror);
+        super.onPause();
+    }
 
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderListener);
