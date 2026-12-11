@@ -32,11 +32,52 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
     }
 
-    /** Reads Samsung's supported device states; IDs are discovered, never assumed. */
+    /**
+     * Collects fold-state, physical-display and input-viewport diagnostics.
+     * Logical Display IDs are deliberately not described as physical panel IDs.
+     */
     @Override public String getDeviceStateStatus() {
-        String states = run("/system/bin/cmd", "device_state", "print-states");
-        String current = run("/system/bin/cmd", "device_state", "print-state");
-        return states + "\nCurrent state: " + current;
+        StringBuilder report = new StringBuilder();
+        appendSection(report, "ONE UI SUPPORTED DEVICE STATES",
+                run("/system/bin/cmd", "device_state", "print-states"));
+        appendSection(report, "CURRENT DEVICE STATE",
+                run("/system/bin/cmd", "device_state", "print-state"));
+        appendSection(report, "LOGICAL DISPLAY DEVICES",
+                filterDiagnosticLines(run("/system/bin/dumpsys", "display"),
+                        "(?i)(logicaldisplay|displaydeviceinfo|displayinfo|uniqueid|address|port=|mDisplayId|display id)", 4200));
+        appendSection(report, "PHYSICAL DISPLAY IDENTIFIERS",
+                run("/system/bin/dumpsys", "SurfaceFlinger", "--display-id"));
+        appendSection(report, "TOUCH DEVICE DISPLAY ASSOCIATION",
+                filterDiagnosticLines(run("/system/bin/dumpsys", "input"),
+                        "(?i)(device \\d+:|touch|associateddisplay|displayid|viewport|descriptor|location:|sources:)", 4200));
+        return limitDiagnosticText(report.toString(), 11500);
+    }
+
+    private void appendSection(StringBuilder target, String title, String value) {
+        if (target.length() > 0) target.append("\\n\\n");
+        target.append("=== ").append(title).append(" ===\\n").append(value == null ? "(no output)" : value);
+    }
+
+    /** Keep only display/input mapping lines so the cover UI is not flooded by full dumpsys output. */
+    private String filterDiagnosticLines(String commandOutput, String expression, int maxChars) {
+        if (commandOutput == null || commandOutput.isEmpty()) return "(no output)";
+        String[] lines = commandOutput.split("\\r?\\n");
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(expression);
+        StringBuilder filtered = new StringBuilder();
+        for (String line : lines) {
+            if (!pattern.matcher(line).find()) continue;
+            if (filtered.length() + line.length() + 1 > maxChars) {
+                filtered.append("\\n[truncated]");
+                break;
+            }
+            filtered.append(line).append('\\n');
+        }
+        return filtered.length() == 0 ? "(no matching display/input mapping lines)" : filtered.toString().trim();
+    }
+
+    private String limitDiagnosticText(String value, int maxChars) {
+        if (value == null || value.length() <= maxChars) return value;
+        return value.substring(0, maxChars) + "\\n[report truncated]";
     }
 
     /**
