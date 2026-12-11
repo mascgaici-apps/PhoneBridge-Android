@@ -398,7 +398,20 @@ public final class CoverMirrorActivity extends Activity {
             float[] from = mapToSource(downX, downY);
             float[] to = mapToSource(event.getX(), event.getY());
             if (from == null) return true;
-            if (to == null) to = mapToSource(Math.max(0, Math.min(surface.getWidth() - 1, event.getX())), Math.max(0, Math.min(surface.getHeight() - 1, event.getY())));
+            if (to == null) {
+                // A swipe may legitimately leave the letterboxed image area.
+                // Clamp only its endpoint to the nearest image edge; do not map
+                // the blank sidebars themselves into arbitrary source coordinates.
+                float scale = Math.min(surface.getWidth() / (float) sourceWidth,
+                        surface.getHeight() / (float) sourceHeight);
+                float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
+                float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
+                float right = offsetX + sourceWidth * scale;
+                float bottom = offsetY + sourceHeight * scale;
+                float clampedX = Math.max(offsetX, Math.min(right - 0.5f, event.getX()));
+                float clampedY = Math.max(offsetY, Math.min(bottom - 0.5f, event.getY()));
+                to = mapToSource(clampedX, clampedY);
+            }
             if (to == null) return true;
             long elapsed = System.currentTimeMillis() - downAt;
             double distance = Math.max(maxTouchDistance, Math.hypot(event.getX() - downX, event.getY() - downY));
