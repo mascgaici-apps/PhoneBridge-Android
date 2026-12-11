@@ -55,14 +55,14 @@ Subsections:
 
 ## Current implementation status
 
-The repository was empty at project start. The current branch establishes the Android project baseline, three-entry navigation shell, basic read-only diagnostics, and CI configuration. The feature workflows are not yet complete.
+The repository was empty at project start. The current branch now contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD), and a user-confirmed MediaProjection authorization request. Discovery is not yet pairing: there is no authenticated encrypted session, screen encoder/stream, or remote-input transport in this build. Cover-display routing and work-mode switching are also not yet implemented because they require device/vendor capability work.
 
 ## Milestones
 
 - [x] Establish Android Gradle project structure and CI workflow.
 - [x] Define three top-level modules and consolidate related submenus.
-- [ ] Implement secure dual-phone discovery, pairing, screen stream, and remote input.
+- [x] Add the first local-network service-discovery layer for dual-phone workflows.\n- [ ] Implement authenticated encrypted pairing, screen stream, and remote input.
 - [ ] Implement inner-to-cover projection and cover-screen/touchpad interaction for supported devices.
 - [ ] Implement dual-screen, inner-only, and cover-only work modes with fold-state-aware switching.
-- [ ] Add guided permissions and diagnostics inside the relevant modules.
+- [x] Add initial read-only device diagnostics and the MediaProjection consent entry point inside the relevant modules.\n- [ ] Complete guided permission recovery, secure pairing, and end-to-end diagnostics.
 - [ ] Validate supported workflows on real devices and deliver a test APK only after a successful build.
