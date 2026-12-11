@@ -41,7 +41,7 @@ class MainActivity : Activity() {
             "连接两台安卓手机，在一台设备上查看并操作另一台设备。",
             listOf(
                 "设备连接" to listOf("扫描局域网设备", "配对与连接说明", "切换控制端 / 被控端"),
-                "同屏与远程操作" to listOf("请求屏幕共享授权", "查看已连接设备画面", "远程点击与滑动", "返回 / 主页 / 多任务"),
+                "同屏与远程操作" to listOf("请求屏幕共享授权", "查看已连接设备画面", "开启被控手机远程触控权限", "远程点击与滑动", "返回 / 主页 / 多任务"),
                 "救援与连接" to listOf("内屏损坏救援流程", "连接状态与诊断", "安全与权限设置")
             )
         ),
@@ -168,6 +168,7 @@ class MainActivity : Activity() {
         when {
             feature == "扫描局域网设备" -> showPeerDiscovery()
             feature == "查看已连接设备画面" -> startActivity(Intent(this, ScreenViewerActivity::class.java))
+            feature == "开启被控手机远程触控权限" -> startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             feature == "请求屏幕共享授权" -> requestProjection()
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
                 feature == "显示设备检测" -> showDiagnostics(feature)
