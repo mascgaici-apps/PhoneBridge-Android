@@ -30,7 +30,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId), "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
         if (!launched.startsWith("exit=0")) return "外屏镜像窗口启动失败：" + launched;
-        return "已请求在外屏启动系统画面镜像窗口。\\n" + launched;
+        return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
     }
 
     /**
