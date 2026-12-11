@@ -28,6 +28,7 @@ class H264ScreenEncoder(
     @Synchronized
     fun start() {
         check(!running.get()) { "Encoder already started" }
+        check(outputThread?.isAlive != true) { "Previous encoder session is still stopping" }
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfoCompat.COLOR_FORMAT_SURFACE)
             setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
