@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Build
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -235,10 +236,20 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_MEDIA_PROJECTION) {
-            projectionStatus?.text = if (resultCode == RESULT_OK && data != null) {
-                "已获得本次屏幕采集授权；传输服务尚未启动。"
+            if (resultCode == RESULT_OK && data != null) {
+                val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+                    else startService(serviceIntent)
+                    projectionStatus?.text = "已获得本次授权，屏幕采集服务正在启动。当前阶段只验证采集会话，尚未向另一台手机传输画面。"
+                } catch (e: Exception) {
+                    projectionStatus?.text = "授权已获得，但采集服务启动失败：${e.localizedMessage ?: "系统限制"}"
+                }
             } else {
-                "未获得屏幕采集授权。"
+                projectionStatus?.text = "未获得屏幕采集授权。"
             }
         }
     }
@@ -297,6 +308,16 @@ class MainActivity : Activity() {
                 setPadding(0, dp(12), 0, 0)
             }
             root.addView(projectionStatus)
+            root.addView(Button(this).apply {
+                text = "停止屏幕采集"
+                isAllCaps = false
+                setOnClickListener {
+                    startService(Intent(this@MainActivity, ScreenCaptureService::class.java).apply {
+                        action = ScreenCaptureService.ACTION_STOP
+                    })
+                    projectionStatus?.text = "已发送停止请求。"
+                }
+            })
         }
         setContentView(ScrollView(this).apply { addView(root) })
     }
