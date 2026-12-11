@@ -6,7 +6,12 @@ import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Build
 import android.view.Gravity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -20,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private var discovery: LanPeerDiscovery? = null
     private var peerHost: LanPeerHost? = null
+    private var peerClient: LanPeerClient? = null
     private var peerStatus: TextView? = null
     private var projectionStatus: TextView? = null
 
@@ -70,6 +76,8 @@ class MainActivity : Activity() {
         discovery = null
         peerHost?.stop()
         peerHost = null
+        peerClient?.close()
+        peerClient = null
         super.onDestroy()
     }
 
@@ -84,6 +92,8 @@ class MainActivity : Activity() {
         discovery = null
         peerHost?.stop()
         peerHost = null
+        peerClient?.close()
+        peerClient = null
         root = baseLayout()
         root.addView(text("Phone Bridge", 28f, true))
         root.addView(text("简单、直接的折叠屏协作工具", 14f, false).apply {
@@ -119,6 +129,8 @@ class MainActivity : Activity() {
         discovery = null
         peerHost?.stop()
         peerHost = null
+        peerClient?.close()
+        peerClient = null
         val module = modules[index]
         root = baseLayout()
         root.addView(Button(this).apply {
@@ -183,6 +195,45 @@ class MainActivity : Activity() {
         root.addView(text("扫描局域网设备", 22f, true))
         root.addView(text("搜索同一 Wi-Fi / 局域网内正在广播 PhoneBridge 服务的设备。发现设备不等于已完成配对。", 14f, false))
         peerStatus = text("尚未开始扫描", 14f, false).also { root.addView(it) }
+        val addressInput = EditText(this).apply {
+            hint = "对方手机 IP 地址"
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val portInput = EditText(this).apply {
+            hint = "对方端口（扫描结果中显示）"
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val codeInput = EditText(this).apply {
+            hint = "对方手机显示的 43 位配对密钥"
+            singleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        root.addView(text("手动配对", 16f, true).apply { setPadding(0, dp(14), 0, dp(4)) })
+        root.addView(addressInput)
+        root.addView(portInput)
+        root.addView(codeInput)
+        root.addView(Button(this).apply {
+            text = "连接并验证配对密钥"
+            isAllCaps = false
+            setOnClickListener {
+                val address = addressInput.text.toString().trim()
+                val port = portInput.text.toString().toIntOrNull()
+                val code = codeInput.text.toString().trim()
+                if (address.isBlank() || port == null || port !in 1..65535 || code.isBlank()) {
+                    peerStatus?.text = "请填写正确的 IP 地址、端口和配对密钥。"
+                } else {
+                    peerStatus?.text = "正在建立加密身份验证……"
+                    peerClient?.close()
+                    peerClient = LanPeerClient().also { client ->
+                        client.connect(address, port, code) { status ->
+                            runOnUiThread { peerStatus?.text = status }
+                        }
+                    }
+                }
+            }
+        })
         root.addView(Button(this).apply {
             text = "让本机可被发现"
             isAllCaps = false
