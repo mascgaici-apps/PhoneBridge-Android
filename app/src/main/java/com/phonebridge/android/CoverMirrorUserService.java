@@ -72,7 +72,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         try { Thread.sleep(700L); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
         String current = run("/system/bin/cmd", "device_state", "print-state");
-        String currentValue = current.contains("\n") ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
+                                    ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
         if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
             return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
         }
@@ -222,21 +222,21 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                         String policy = run("/system/bin/dumpsys", "window", "policy");
                         boolean awake = policy.contains("interactiveState=INTERACTIVE_STATE_AWAKE");
                         boolean locked = java.util.regex.Pattern.compile(
-                                "(?m)^\\\\s*showing=true\\\\s*$").matcher(policy).find();
+                                "(?m)^\\s*showing=true\\s*$").matcher(policy).find();
                         String activities = run("/system/bin/dumpsys", "activity", "activities");
                         boolean camera = activities.contains("com.sec.android.app.camera")
                                 || activities.contains("com.samsung.android.camera");
                         if (awake && !locked && !camera) {
                             String current = run("/system/bin/cmd", "device_state", "print-state");
-                            String currentId = current.contains("\\n")
-                                    ? current.substring(current.indexOf('\\n') + 1).trim() : current.trim();
+                            String currentId = current.contains("\n")
+                                    ? current.substring(current.indexOf('\n') + 1).trim() : current.trim();
                             if (!stateId.equals(currentId)) {
                                 String reapplied = run("/system/bin/cmd", "device_state", "state", stateId);
                                 if (reapplied.startsWith("exit=0")) {
                                     Thread.sleep(1000L);
                                     String confirmed = run("/system/bin/cmd", "device_state", "print-state");
                                     String confirmedId = confirmed.contains("\\n")
-                                            ? confirmed.substring(confirmed.indexOf('\\n') + 1).trim() : confirmed.trim();
+                                            ? confirmed.substring(confirmed.indexOf('\n') + 1).trim() : confirmed.trim();
                                     if (stateId.equals(confirmedId) && lastCoverDisplayId > 0) {
                                         run("/system/bin/am", "start", "--display",
                                                 Integer.toString(lastCoverDisplayId), "-a",
