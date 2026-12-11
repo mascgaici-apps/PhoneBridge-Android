@@ -61,6 +61,9 @@ public final class CoverMirrorActivity extends Activity {
     // A gesture must use one stable source/host geometry from DOWN through UP.
     private int gestureSourceWidth, gestureSourceHeight, gestureSourceRotation;
     private int gestureHostWidth, gestureHostHeight;
+    private int attachedSourceWidth, attachedSourceHeight, attachedSourceRotation;
+    private int attachedHostWidth, attachedHostHeight;
+    private boolean mirrorGeometryReady;
     private int hostDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
     private final Runnable refreshMirror = () -> attachWhenReady();
@@ -69,6 +72,7 @@ public final class CoverMirrorActivity extends Activity {
         @Override public void onDisplayRemoved(int displayId) { if (isCoverHost && displayId == hostDisplayId) finish(); }
         @Override public void onDisplayChanged(int displayId) {
             if (isCoverHost && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
+                mirrorGeometryReady = false;
                 main.removeCallbacks(refreshMirror);
                 main.postDelayed(refreshMirror, 180L);
             }
@@ -233,7 +237,7 @@ public final class CoverMirrorActivity extends Activity {
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) { surfaceReady = true; attachWhenReady(); }
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { surfaceReady = true; attachWhenReady(); }
-            @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; if (bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { } }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; mirrorGeometryReady = false; if (bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { } }
         });
         surface.setOnTouchListener((view, event) -> handleTouch(event));
     }
@@ -307,13 +311,22 @@ public final class CoverMirrorActivity extends Activity {
 
     private void attachWhenReady() {
         if (!isCoverHost || !surfaceReady || surface == null || bridge == null || android.os.Build.VERSION.SDK_INT < 29) return;
+        mirrorGeometryReady = false;
         readSourceSize();
         SurfaceControl host = surface.getSurfaceControl();
         if (host == null || !host.isValid() || sourceWidth <= 0 || sourceHeight <= 0) return;
         try {
             String result = bridge.attachCoverSurface(host, surface.getWidth(), surface.getHeight(), sourceWidth, sourceHeight);
             updateStatus(result + " · 源屏 " + sourceWidth + "×" + sourceHeight + " / rotation=" + sourceRotation);
-            if (result.startsWith("系统画面镜像已附着")) main.postDelayed(() -> { if (status != null) status.setVisibility(View.GONE); }, 1500);
+            if (result.startsWith("系统画面镜像已附着")) {
+                attachedSourceWidth = sourceWidth;
+                attachedSourceHeight = sourceHeight;
+                attachedSourceRotation = sourceRotation;
+                attachedHostWidth = surface.getWidth();
+                attachedHostHeight = surface.getHeight();
+                mirrorGeometryReady = true;
+                main.postDelayed(() -> { if (status != null) status.setVisibility(View.GONE); }, 1500);
+            }
         } catch (Exception e) { updateStatus("镜像附着失败：" + e.getMessage()); }
     }
 
@@ -328,6 +341,17 @@ public final class CoverMirrorActivity extends Activity {
     private boolean handleTouch(MotionEvent event) {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            readSourceSize();
+            if (!mirrorGeometryReady || attachedSourceWidth != sourceWidth || attachedSourceHeight != sourceHeight
+                    || attachedSourceRotation != sourceRotation || surface == null
+                    || attachedHostWidth != surface.getWidth() || attachedHostHeight != surface.getHeight()) {
+                mirrorGeometryReady = false;
+                main.removeCallbacks(refreshMirror);
+                main.post(refreshMirror);
+                updateStatus("显示方向或尺寸正在同步，暂时暂停触控，请稍候。");
+                downInsideImage = false;
+                return true;
+            }
             downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis();
             gestureSourceWidth = sourceWidth;
             gestureSourceHeight = sourceHeight;
@@ -389,6 +413,7 @@ public final class CoverMirrorActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (isCoverHost) {
+            mirrorGeometryReady = false;
             ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
             // The vendor may remove the mirror layer while the cover host is paused or
             // the fold state changes. Re-read the source geometry and reattach on resume.
