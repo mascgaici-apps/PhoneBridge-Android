@@ -220,12 +220,12 @@ class MainActivity : Activity() {
         }
         val portInput = EditText(this).apply {
             hint = "对方端口（扫描结果中显示）"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_NUMBER
         }
         val codeInput = EditText(this).apply {
             hint = "对方手机显示的 43 位配对密钥"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         }
         root.addView(text("手动配对", 16f, true).apply { setPadding(0, dp(14), 0, dp(4)) })
