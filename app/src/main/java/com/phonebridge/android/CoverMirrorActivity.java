@@ -230,9 +230,11 @@ public final class CoverMirrorActivity extends Activity {
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2); sp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; center.addView(status, sp);
         LinearLayout right = actionColumn();
         addKeyButton(right, "音量+", 24); addKeyButton(right, "音量-", 25); addKeyButton(right, "锁屏", 26);
-        root.addView(left, new LinearLayout.LayoutParams(0, -1, 0.19f));
-        root.addView(center, new LinearLayout.LayoutParams(0, -1, 0.62f));
-        root.addView(right, new LinearLayout.LayoutParams(0, -1, 0.19f));
+        float centerWeight = calculateCoverCenterWeight();
+        float sideWeight = (1f - centerWeight) / 2f;
+        root.addView(left, new LinearLayout.LayoutParams(0, -1, sideWeight));
+        root.addView(center, new LinearLayout.LayoutParams(0, -1, centerWeight));
+        root.addView(right, new LinearLayout.LayoutParams(0, -1, sideWeight));
         setContentView(root);
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) { surfaceReady = true; attachWhenReady(); }
@@ -240,6 +242,22 @@ public final class CoverMirrorActivity extends Activity {
             @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; mirrorGeometryReady = false; if (bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { } }
         });
         surface.setOnTouchListener((view, event) -> handleTouch(event));
+    }
+
+    private float calculateCoverCenterWeight() {
+        readSourceSize();
+        if (sourceWidth <= 0 || sourceHeight <= 0) return 0.62f;
+        Display hostDisplay = getDisplay();
+        if (hostDisplay == null) return 0.62f;
+        DisplayMetrics hostMetrics = new DisplayMetrics();
+        hostDisplay.getRealMetrics(hostMetrics);
+        if (hostMetrics.widthPixels <= 0 || hostMetrics.heightPixels <= 0) return 0.62f;
+        float sourceAspect = sourceWidth / (float) sourceHeight;
+        float hostAspect = hostMetrics.widthPixels / (float) hostMetrics.heightPixels;
+        // Reserve a center column just wide enough for the source aspect ratio,
+        // leaving the remaining cover width for useful shortcut controls.
+        float imageFraction = sourceAspect / hostAspect;
+        return Math.max(0.36f, Math.min(0.62f, imageFraction * 1.08f));
     }
 
     private LinearLayout actionColumn() {
