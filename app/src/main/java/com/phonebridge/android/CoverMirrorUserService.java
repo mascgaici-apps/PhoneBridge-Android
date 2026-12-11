@@ -44,7 +44,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         String states = run("/system/bin/cmd", "device_state", "print-states");
         if (!states.startsWith("exit=0")) return "ERROR: 无法读取系统折叠状态：" + states;
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
-                "identifier\\s*=\\s*(\\d+)\\s*,\\s*name\\s*=\\s*'([^']+)');
+                "identifier\\s*=\\s*(\\d+)\\s*,\\s*name\\s*=\\s*'([^']+)'");
         java.util.regex.Matcher matcher = pattern.matcher(states);
         String targetId = null;
         String fallbackId = null;
