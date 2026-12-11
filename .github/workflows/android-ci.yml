@@ -1,5 +1,7 @@
 name: Android CI
 on:
+  push:
+    branches: [ feature/android-foundation ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
