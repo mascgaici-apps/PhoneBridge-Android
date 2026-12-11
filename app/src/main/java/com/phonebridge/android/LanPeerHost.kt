@@ -78,7 +78,6 @@ class LanPeerHost(context: Context) {
     private fun handleClient(client: Socket, onStatus: (String) -> Unit) {
         if (!running.get() || pairingCompleted.get() ||
             SystemClock.elapsedRealtime() - pairingCreatedAt > PAIRING_CODE_TTL_MS ||
-            pairingAttempts.incrementAndGet() > MAX_PAIRING_ATTEMPTS ||
             !pairingInProgress.compareAndSet(false, true)
         ) {
             runCatching { client.close() }
@@ -86,7 +85,9 @@ class LanPeerHost(context: Context) {
         }
         var completed = false
         try {
-            val key = SecurePairingProtocol.authenticateServer(client, pairingCode)
+            val key = SecurePairingProtocol.authenticateServer(client, pairingCode) {
+                pairingAttempts.incrementAndGet() <= MAX_PAIRING_ATTEMPTS
+            }
             if (key != null && running.get()) {
                 client.soTimeout = 0
                 val channel = SecureSocketChannel(client, key, isServer = true)

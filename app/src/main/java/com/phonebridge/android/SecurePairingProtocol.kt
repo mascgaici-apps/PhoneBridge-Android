@@ -28,7 +28,11 @@ object SecurePairingProtocol {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
     }
 
-    fun authenticateServer(socket: Socket, pairingCode: String): ByteArray? {
+    fun authenticateServer(
+        socket: Socket,
+        pairingCode: String,
+        onPairingAttempt: () -> Boolean = { true }
+    ): ByteArray? {
         socket.soTimeout = 8_000
         val input = socket.getInputStream()
         val output = socket.getOutputStream()
@@ -37,6 +41,9 @@ object SecurePairingProtocol {
 
         val command = readUtfLine(input) ?: return null
         if (command != "PHONEBRIDGE_PAIR/1") return null
+        // Discovery probes read the banner but never submit a pairing command.
+        // Count only actual pairing attempts so repeated scans cannot exhaust the budget.
+        if (!onPairingAttempt()) return null
         val clientPublic = readSized(input) ?: return null
         val clientNonce = ByteArray(32)
         if (!readFully(input, clientNonce)) return null
