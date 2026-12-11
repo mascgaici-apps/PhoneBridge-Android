@@ -10,6 +10,8 @@ import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.TextView
 import android.widget.LinearLayout
+import android.widget.EditText
+import android.text.InputType
 import android.graphics.Color
 import android.util.Base64
 import org.json.JSONObject
@@ -69,7 +71,34 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
-        surfaceView.setOnTouchListener { view, event ->
+        val remoteText = EditText(this).apply {
+            hint = "输入文字，发送到被控手机当前光标位置"
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFFB0B0B0.toInt())
+            setSingleLine(false)
+            maxLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(16, 8, 16, 8)
+        }
+        root.addView(remoteText, LinearLayout.LayoutParams(-1, -2))
+        root.addView(Button(this).apply {
+            text = "发送文字到被控手机"
+            isAllCaps = false
+            setOnClickListener {
+                val value = remoteText.text?.toString().orEmpty()
+                if (value.isNotBlank() && value.length <= 2_048 &&
+                    value.toByteArray(Charsets.UTF_8).size <= 8_192) {
+                    PeerSessionRegistry.broadcast(JSONObject()
+                        .put("type", "REMOTE_TEXT_INPUT")
+                        .put("text", value))
+                    status.text = "已发送文字输入命令；目标端仅在当前焦点为可编辑、非密码输入框时写入。"
+                    remoteText.text?.clear()
+                } else {
+                    status.text = "请输入文字（最多 2048 个字符），不能发送空内容。"
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
+        surfaceView.setOnTouchListener { view, event -> { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchGestureInvalid = false

@@ -27,6 +27,7 @@ class RemoteControlAccessibilityService : AccessibilityService() {
 
     fun handleRemoteCommand(packet: JSONObject) {
         when (packet.optString("type")) {
+            "REMOTE_TEXT_INPUT" -> insertRemoteText(packet.optString("text"))
             "REMOTE_GLOBAL_ACTION" -> {
                 val action = when (packet.optString("action")) {
                     "BACK" -> GLOBAL_ACTION_BACK
@@ -81,6 +82,27 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * Inserts text only into the currently focused, editable, non-password field.
+     * This is an explicit controller-side send action; the service never reads or
+     * exports the target device clipboard.
+     */
+    private fun insertRemoteText(text: String) {
+        if (text.isEmpty() || text.length > MAX_REMOTE_TEXT_CHARS ||
+            text.toByteArray(Charsets.UTF_8).size > MAX_REMOTE_TEXT_BYTES) return
+        val root = rootInActiveWindow ?: return
+        val target = runCatching {
+            root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT)
+        }.getOrNull() ?: return
+        if (!target.isEditable || target.isPassword || !target.isEnabled) return
+        val arguments = android.os.Bundle().apply {
+            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        runCatching {
+            target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+        }
+    }
+
+    /**
      * Replays a bounded sampled pointer path. Older peers may still send x0/y0/x1/y1,
      * so the receiver keeps the straight-line fallback above.
      */
@@ -129,6 +151,8 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val MAX_REMOTE_TEXT_CHARS = 2_048
+        private const val MAX_REMOTE_TEXT_BYTES = 8_192
         @Volatile private var instance: RemoteControlAccessibilityService? = null
         fun handle(packet: JSONObject) { instance?.handleRemoteCommand(packet) }
     }
