@@ -247,7 +247,8 @@ public final class CoverMirrorActivity extends Activity {
     private float calculateCoverCenterWeight() {
         readSourceSize();
         if (sourceWidth <= 0 || sourceHeight <= 0) return 0.62f;
-        Display hostDisplay = getDisplay();
+        Display hostDisplay = ((DisplayManager) getSystemService(DISPLAY_SERVICE))
+                .getDisplay(hostDisplayId);
         if (hostDisplay == null) return 0.62f;
         DisplayMetrics hostMetrics = new DisplayMetrics();
         hostDisplay.getRealMetrics(hostMetrics);
