@@ -62,16 +62,48 @@ class RemoteControlAccessibilityService : AccessibilityService() {
                 val builder = GestureDescription.Builder()
                 for (index in 0 until strokes.length()) {
                     val stroke = strokes.optJSONObject(index) ?: return
-                    val path = normalizedPath(
-                        stroke.optDouble("x0", Double.NaN).toFloat(),
-                        stroke.optDouble("y0", Double.NaN).toFloat(),
-                        stroke.optDouble("x1", Double.NaN).toFloat(),
-                        stroke.optDouble("y1", Double.NaN).toFloat(),
-                        maxX, maxY
-                    ) ?: return
+                    val path = if (stroke.has("points")) {
+                        normalizedSampledPath(stroke.optJSONArray("points"), maxX, maxY)
+                    } else {
+                        normalizedPath(
+                            stroke.optDouble("x0", Double.NaN).toFloat(),
+                            stroke.optDouble("y0", Double.NaN).toFloat(),
+                            stroke.optDouble("x1", Double.NaN).toFloat(),
+                            stroke.optDouble("y1", Double.NaN).toFloat(),
+                            maxX, maxY
+                        )
+                    } ?: return
                     builder.addStroke(GestureDescription.StrokeDescription(path, 0, duration))
                 }
                 dispatchGesture(builder.build(), null, null)
+            }
+        }
+    }
+
+    /**
+     * Replays a bounded sampled pointer path. Older peers may still send x0/y0/x1/y1,
+     * so the receiver keeps the straight-line fallback above.
+     */
+    private fun normalizedSampledPath(points: org.json.JSONArray?, maxX: Float, maxY: Float): Path? {
+        if (points == null || points.length() !in 2..32) return null
+        val coordinates = ArrayList<Pair<Float, Float>>(points.length())
+        for (index in 0 until points.length()) {
+            val point = points.optJSONObject(index) ?: return null
+            val rawX = point.optDouble("x", Double.NaN).toFloat()
+            val rawY = point.optDouble("y", Double.NaN).toFloat()
+            if (!rawX.isFinite() || !rawY.isFinite()) return null
+            coordinates += (rawX.coerceIn(0f, 1f) * maxX) to (rawY.coerceIn(0f, 1f) * maxY)
+        }
+        val first = coordinates.first()
+        val last = coordinates.last()
+        if (first == last && coordinates.size == 2) {
+            val nudgeX = if (last.first < maxX) last.first + 1f else (last.first - 1f).coerceAtLeast(0f)
+            coordinates[1] = nudgeX to last.second
+        }
+        return Path().apply {
+            moveTo(coordinates[0].first, coordinates[0].second)
+            for (index in 1 until coordinates.size) {
+                lineTo(coordinates[index].first, coordinates[index].second)
             }
         }
     }

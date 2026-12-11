@@ -36,7 +36,13 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var touchDownY = 0f
     private var touchDownAt = 0L
     private var touchGestureInvalid = false
-    private data class PointerTrack(val x0: Float, val y0: Float, var x1: Float, var y1: Float)
+    private data class PointerTrack(
+        val x0: Float,
+        val y0: Float,
+        var x1: Float,
+        var y1: Float,
+        val samples: MutableList<Pair<Float, Float>> = mutableListOf(x0 to y0)
+    )
     private val pointerTracks = LinkedHashMap<Int, PointerTrack>()
     private var pendingFrameId = -1L
     private var lastCompletedFrameId = -1L
@@ -85,9 +91,16 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                     if (pointerTracks.size > 1) {
                         val strokes = JSONArray()
                         pointerTracks.values.forEach { track ->
-                            strokes.put(JSONObject()
-                                .put("x0", track.x0).put("y0", track.y0)
-                                .put("x1", track.x1).put("y1", track.y1))
+                            val points = JSONArray()
+                            track.samples.forEach { (x, y) ->
+                                points.put(JSONObject().put("x", x).put("y", y))
+                            }
+                            // Include the final coordinate even when motion was below
+                            // the sampling threshold.
+                            if (track.samples.lastOrNull() != (track.x1 to track.y1)) {
+                                points.put(JSONObject().put("x", track.x1).put("y", track.y1))
+                            }
+                            strokes.put(JSONObject().put("points", points))
                         }
                         PeerSessionRegistry.broadcast(JSONObject()
                             .put("type", "REMOTE_MULTITOUCH")
@@ -127,16 +140,37 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         val height = view.height.coerceAtLeast(1).toFloat()
         for (index in 0 until event.pointerCount) {
             val pointerId = event.getPointerId(index)
+            val existing = pointerTracks[pointerId]
+            // Keep historical samples as well as the current point so curved gestures
+            // survive the trip over the encrypted peer connection.
+            for (historyIndex in 0 until event.historySize) {
+                val hx = (event.getHistoricalX(index, historyIndex) / width).coerceIn(0f, 1f)
+                val hy = (event.getHistoricalY(index, historyIndex) / height).coerceIn(0f, 1f)
+                if (existing != null) appendPointerSample(existing, hx, hy)
+            }
             val x = (event.getX(index) / width).coerceIn(0f, 1f)
             val y = (event.getY(index) / height).coerceIn(0f, 1f)
-            val existing = pointerTracks[pointerId]
             if (existing == null) {
                 if (pointerTracks.size < 5) pointerTracks[pointerId] = PointerTrack(x, y, x, y)
             } else {
                 existing.x1 = x
                 existing.y1 = y
+                appendPointerSample(existing, x, y)
             }
         }
+    }
+
+    private fun appendPointerSample(track: PointerTrack, x: Float, y: Float) {
+        val previous = track.samples.lastOrNull()
+        if (previous != null && kotlin.math.abs(previous.first - x) < 0.0015f &&
+            kotlin.math.abs(previous.second - y) < 0.0015f) return
+        // Preserve the first point and recent motion while strictly bounding each stroke.
+        if (track.samples.size >= MAX_POINTER_SAMPLES) {
+            for (index in 1 until track.samples.lastIndex step 2) {
+                track.samples.removeAt(index)
+            }
+        }
+        if (track.samples.size < MAX_POINTER_SAMPLES) track.samples += x to y
     }
 
     private fun enqueueWorker(task: () -> Unit) {
@@ -305,6 +339,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
 
     companion object {
         private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
+        private const val MAX_POINTER_SAMPLES = 32
         private const val MAX_FRAME_PART_BYTES = 400_000
         private const val MAX_FRAME_PARTS = (MAX_FRAME_BYTES + MAX_FRAME_PART_BYTES - 1) / MAX_FRAME_PART_BYTES
     }
