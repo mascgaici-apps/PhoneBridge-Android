@@ -121,8 +121,11 @@ class LanPeerHost(context: Context) {
                     )
                     pendingSession = session
                     authenticatedSessions[client] = session
-                    session.start()
+                    // Publish the completed state before starting the reader thread.
+                    // The peer may disconnect immediately; onClosed must be able to
+                    // clear this flag without a later write re-locking pairing.
                     pairingCompleted.set(true)
+                    session.start()
                     completed = true
                     onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
                 } else {
