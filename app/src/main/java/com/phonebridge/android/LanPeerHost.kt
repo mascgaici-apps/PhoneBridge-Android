@@ -98,6 +98,9 @@ class LanPeerHost(context: Context) {
                     onClosed = {
                         authenticatedSessions.remove(client)
                         pairingInProgress.set(false)
+                        // Allow a fresh authenticated reconnect while the short-lived
+                        // pairing code is still valid and the attempt budget remains.
+                        pairingCompleted.set(false)
                     }
                 )
                 authenticatedSessions[client] = session
