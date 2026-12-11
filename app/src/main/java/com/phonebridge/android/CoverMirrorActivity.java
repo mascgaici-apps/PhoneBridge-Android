@@ -167,7 +167,9 @@ public final class CoverMirrorActivity extends Activity {
             inputQueue.execute(() -> {
                 try {
                     String result = command.run(service);
-                    if (result != null && result.startsWith("ERROR:")) main.post(() -> updateStatus(failurePrefix + result));
+                    boolean failed = result != null
+                            && (result.startsWith("ERROR:") || (result.startsWith("exit=") && !result.startsWith("exit=0")));
+                    if (failed) main.post(() -> updateStatus(failurePrefix + result));
                 } catch (Exception error) {
                     main.post(() -> updateStatus(failurePrefix + error.getMessage()));
                 }
