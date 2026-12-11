@@ -37,6 +37,7 @@ Subsections:
 - Cover-screen-only mode.
 - Manual and fold-state-aware automatic switching.
 - Display parameters such as resolution, density, and refresh-rate information.
+- An explicit fixed-folded / inner-panel-removed device profile for a Galaxy Z Flip5 that has been physically modified and glued shut; this profile must not depend on hinge movement or an available inner panel.
 
 ## Navigation principles
 
@@ -55,14 +56,16 @@ Subsections:
 
 ## Current implementation status
 
-The repository was empty at project start. The current branch now contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD), and a user-confirmed MediaProjection authorization request. Discovery is not yet pairing: there is no authenticated encrypted session, screen encoder/stream, or remote-input transport in this build. Cover-display routing and work-mode switching are also not yet implemented because they require device/vendor capability work.
+The current branch contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD) with a TCP protocol-banner check, a user-confirmed MediaProjection authorization request, and a persistent fixed-folded/no-inner-panel profile. The device profile is configuration only: it does not itself unlock Samsung cover-screen routing. Discovery is not yet pairing: there is no authenticated encrypted session, screen encoder/stream, or remote-input transport in this build. Cover-display routing and work-mode switching are also not yet implemented because they require device/vendor capability work.
 
 ## Milestones
 
 - [x] Establish Android Gradle project structure and CI workflow.
 - [x] Define three top-level modules and consolidate related submenus.
-- [x] Add the first local-network service-discovery layer for dual-phone workflows.\n- [ ] Implement authenticated encrypted pairing, screen stream, and remote input.
+- [x] Add the first local-network service-discovery layer for dual-phone workflows.
+- [ ] Implement authenticated encrypted pairing, screen stream, and remote input.
 - [ ] Implement inner-to-cover projection and cover-screen/touchpad interaction for supported devices.
 - [ ] Implement dual-screen, inner-only, and cover-only work modes with fold-state-aware switching.
-- [x] Add initial read-only device diagnostics and the MediaProjection consent entry point inside the relevant modules.\n- [ ] Complete guided permission recovery, secure pairing, and end-to-end diagnostics.
+- [x] Add initial read-only device diagnostics and the MediaProjection consent entry point inside the relevant modules.
+- [ ] Complete guided permission recovery, secure pairing, and end-to-end diagnostics.
 - [ ] Validate supported workflows on real devices and deliver a test APK only after a successful build.
