@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.util.Base64
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.io.ByteArrayOutputStream
 
 /** Full-screen receiver view for an authenticated remote H.264 stream. */
 class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
@@ -18,6 +19,12 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var decoder: H264ScreenDecoder? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var configured = false
+    private var pendingFrameId = -1L
+    private var pendingChunkCount = 0
+    private var receivedChunks = 0
+    private var pendingPts = 0L
+    private var pendingFlags = 0
+    private var pendingFrame = ByteArrayOutputStream()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,13 +52,39 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                     configured = true
                     runOnUiThread { status.text = "已连接视频流：${packet.optInt("width")} × ${packet.optInt("height")}" }
                 }
-                "VIDEO_FRAME" -> {
+                "VIDEO_FRAME_PART" -> {
                     if (!configured) return
-                    val bytes = Base64.decode(packet.getString("data"), Base64.NO_WRAP)
-                    decoder?.queueAccessUnit(bytes, packet.optLong("pts"), packet.optInt("flags"))
+                    val frameId = packet.optLong("frameId", -1L)
+                    val index = packet.optInt("chunkIndex", -1)
+                    val count = packet.optInt("chunkCount", 0)
+                    if (frameId < 0 || count !in 1..64 || index !in 0 until count) return
+                    if (frameId != pendingFrameId || index == 0) {
+                        pendingFrameId = frameId
+                        pendingChunkCount = count
+                        receivedChunks = 0
+                        pendingPts = packet.optLong("pts")
+                        pendingFlags = packet.optInt("flags")
+                        pendingFrame = ByteArrayOutputStream()
+                    }
+                    if (frameId != pendingFrameId || count != pendingChunkCount || index != receivedChunks) return
+                    val part = Base64.decode(packet.getString("data"), Base64.NO_WRAP)
+                    if (pendingFrame.size() + part.size > MAX_FRAME_BYTES) {
+                        pendingFrame.reset()
+                        receivedChunks = 0
+                        return
+                    }
+                    pendingFrame.write(part)
+                    receivedChunks++
+                    if (receivedChunks == pendingChunkCount) {
+                        decoder?.queueAccessUnit(pendingFrame.toByteArray(), pendingPts, pendingFlags)
+                        pendingFrame.reset()
+                        receivedChunks = 0
+                    }
                 }
                 "VIDEO_STOP" -> {
                     configured = false
+                    pendingFrame.reset()
+                    receivedChunks = 0
                     decoder?.close()
                     runOnUiThread { status.text = "对端已停止屏幕共享。" }
                 }
@@ -74,5 +107,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         worker.shutdownNow()
         decoder?.close()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
     }
 }
