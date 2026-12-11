@@ -54,7 +54,7 @@ object DeviceDiagnostics {
             "USB Host 能力" to if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) "系统报告支持 USB Host；这不等于确认 DisplayPort Alt Mode" else "系统未报告 USB Host 特性",
             "USB-C 视频输出" to "Android 普通应用没有通用 API 可可靠确认 Type-C DP Alt Mode；需以实际连接的外接显示设备为准",
             "外屏显示路由" to "DisplayManager 可见性不等于系统允许把所有系统窗口路由到 Flex Window；本项目使用 Shizuku shell + SurfaceControl 镜像路径尝试接管",
-            "镜像触控" to "外屏触点按等比例坐标换算后，经用户授权的 Shizuku shell input 转发到默认逻辑显示屏",
+            "镜像触控" to "外屏触点按等比例坐标换算后，经 Shizuku shell input -d 0 显式转发到默认逻辑显示屏；是否在拆除内屏后仍保留 Display 0，必须实机确认",
             "横屏桌面模式" to "横屏时先镜像系统当前横屏内容；Z Flip5 原生 DeX 支持状态与第三方桌面模式需单独检测，不能仅凭 USB-C 接口推断",
             "屏幕采集" to "双机共享使用 MediaProjection，需目标设备用户确认；本机外屏镜像使用系统 SurfaceControl 路径",
             "运行权限" to "普通应用 + 可选 Shizuku 用户授权；未授权时不执行系统级显示和输入命令"

@@ -11,6 +11,8 @@ import java.lang.reflect.Method;
 public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private static final String TAG = "PhoneBridgeMirror";
     private static final String COMPONENT = "com.phonebridge.android/.CoverMirrorActivity";
+    // The mirrored source is the logical default display, not the cover host display.
+    private static final String SOURCE_DISPLAY_ID = "0";
     private final Object lock = new Object();
     private Object activeMirror;
 
@@ -88,15 +90,15 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             return "镜像清理失败：" + error.getMessage();
         }
     }
-    @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "tap", Integer.toString(x), Integer.toString(y)); }
+    @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "tap", Integer.toString(x), Integer.toString(y)); }
     @Override public String longPress(int x, int y, int durationMs) {
         int duration = Math.max(500, Math.min(2000, durationMs));
-        return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x), Integer.toString(y), Integer.toString(x), Integer.toString(y), Integer.toString(duration));
+        return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "swipe", Integer.toString(x), Integer.toString(y), Integer.toString(x), Integer.toString(y), Integer.toString(duration));
     }
     @Override public String swipe(int x1, int y1, int x2, int y2, int durationMs) {
-        return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2), Integer.toString(y2), Integer.toString(Math.max(80, Math.min(1500, durationMs))));
+        return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2), Integer.toString(y2), Integer.toString(Math.max(80, Math.min(1500, durationMs))));
     }
-    @Override public String keyEvent(int keyCode) { return run("/system/bin/input", "keyevent", Integer.toString(keyCode)); }
+    @Override public String keyEvent(int keyCode) { return run("/system/bin/input", "keyboard", "-d", SOURCE_DISPLAY_ID, "keyevent", Integer.toString(keyCode)); }
 
     private String run(String... command) {
         try {
