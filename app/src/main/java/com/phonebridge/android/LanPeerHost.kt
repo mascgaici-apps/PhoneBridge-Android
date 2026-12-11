@@ -19,7 +19,7 @@ class LanPeerHost(context: Context) {
     private val executor = Executors.newSingleThreadExecutor()
     private val running = AtomicBoolean(false)
     val pairingCode: String = SecurePairingProtocol.newPairingCode()
-    private val authenticatedSessions = ConcurrentHashMap<Socket, ByteArray>()
+    private val authenticatedSessions = ConcurrentHashMap<Socket, SecureSocketChannel>()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
 
@@ -70,8 +70,10 @@ class LanPeerHost(context: Context) {
             val key = SecurePairingProtocol.authenticateServer(client, pairingCode)
             if (key != null && running.get()) {
                 client.soTimeout = 0
-                authenticatedSessions[client] = key
-                onStatus("已完成一台设备的加密身份验证。远程触控与画面消息通道仍在开发，当前不会误报为可控制。")
+                val channel = SecureSocketChannel(client, key, isServer = true)
+                key.fill(0)
+                authenticatedSessions[client] = channel
+                onStatus("已建立经过身份验证的 AES-GCM 加密会话。屏幕视频和远程触控指令尚未接入。")
             } else {
                 client.close()
             }
@@ -86,7 +88,7 @@ class LanPeerHost(context: Context) {
             runCatching { manager.unregisterService(listener) }
         }
         registrationListener = null
-        authenticatedSessions.keys.toList().forEach { socket -> runCatching { socket.close() } }
+        authenticatedSessions.values.toList().forEach { channel -> runCatching { channel.close() } }
         authenticatedSessions.clear()
         runCatching { server?.close() }
         server = null
