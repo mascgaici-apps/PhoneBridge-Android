@@ -24,6 +24,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 import rikka.shizuku.Shizuku;
 
 /** Mirrors the system's default display onto the Z Flip cover display. */
@@ -34,6 +37,12 @@ public final class CoverMirrorActivity extends Activity {
     private static ICoverMirrorService bridge;
     private static boolean bindRequested;
     private final Handler main = new Handler(Looper.getMainLooper());
+    // Keep injected input ordered while never blocking the cover-screen UI thread.
+    private final ExecutorService inputQueue = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "PhoneBridge-CoverInput");
+        thread.setDaemon(true);
+        return thread;
+    });
     private SurfaceView surface;
     private TextView status;
     private boolean isCoverHost;
@@ -145,10 +154,27 @@ public final class CoverMirrorActivity extends Activity {
     private LinearLayout actionColumn() {
         LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL); column.setGravity(android.view.Gravity.CENTER); column.setPadding(2, 8, 2, 8); return column;
     }
+    private interface InputCommand { String run(ICoverMirrorService service) throws Exception; }
+
+    private void enqueueInput(String failurePrefix, InputCommand command) {
+        ICoverMirrorService service = bridge;
+        if (service == null) { updateStatus("系统控制服务尚未连接。"); return; }
+        try {
+            inputQueue.execute(() -> {
+                try {
+                    String result = command.run(service);
+                    if (result != null && result.startsWith("ERROR:")) main.post(() -> updateStatus(failurePrefix + result));
+                } catch (Exception error) {
+                    main.post(() -> updateStatus(failurePrefix + error.getMessage()));
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
     private void addKeyButton(LinearLayout parent, String label, int keyCode) {
         Button button = new Button(this); button.setText(label); button.setTextSize(10); button.setMinWidth(0); button.setPadding(1, 3, 1, 3);
         parent.addView(button, new LinearLayout.LayoutParams(-1, 0, 1));
-        button.setOnClickListener(v -> { if (bridge != null) try { bridge.keyEvent(keyCode); } catch (Exception e) { updateStatus(e.getMessage()); } });
+        button.setOnClickListener(v -> enqueueInput("按键转发失败：", service -> service.keyEvent(keyCode)));
     }
 
     private int findCoverDisplayId() {
@@ -227,11 +253,18 @@ public final class CoverMirrorActivity extends Activity {
             if (to == null) return true;
             long elapsed = System.currentTimeMillis() - downAt;
             double distance = Math.hypot(event.getX() - downX, event.getY() - downY);
-            try {
-                if (distance < 12 && elapsed >= 500) bridge.longPress(Math.round(to[0]), Math.round(to[1]), (int) elapsed);
-                else if (distance < 12) bridge.tap(Math.round(to[0]), Math.round(to[1]));
-                else bridge.swipe(Math.round(from[0]), Math.round(from[1]), Math.round(to[0]), Math.round(to[1]), (int) elapsed);
-            } catch (Exception e) { updateStatus("触控转发失败：" + e.getMessage()); }
+            final int targetX = Math.round(to[0]);
+            final int targetY = Math.round(to[1]);
+            final int startX = Math.round(from[0]);
+            final int startY = Math.round(from[1]);
+            final int duration = (int) Math.max(1L, Math.min(2000L, elapsed));
+            if (distance < 12 && elapsed >= 500) {
+                enqueueInput("长按转发失败：", service -> service.longPress(targetX, targetY, duration));
+            } else if (distance < 12) {
+                enqueueInput("点击转发失败：", service -> service.tap(targetX, targetY));
+            } else {
+                enqueueInput("滑动转发失败：", service -> service.swipe(startX, startY, targetX, targetY, duration));
+            }
             return true;
         }
         return true;
@@ -254,6 +287,7 @@ public final class CoverMirrorActivity extends Activity {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
         if (isCoverHost && isFinishing() && bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { }
+        inputQueue.shutdownNow();
         super.onDestroy();
     }
 }
