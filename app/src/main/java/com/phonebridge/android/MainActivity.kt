@@ -258,14 +258,14 @@ class MainActivity : Activity() {
             setOnClickListener {
                 peerHost?.stop()
                 peerHost = LanPeerHost(this@MainActivity).also { host ->
-                    pairingCodeView.text = "本机配对密钥：\\n${host.pairingCode}"
+                    pairingCodeView.text = "本机配对密钥：\n${host.pairingCode}"
                     host.start { status ->
                         runOnUiThread {
-                            peerStatus?.text = "$status\\n配对密钥：${host.pairingCode}"
+                            peerStatus?.text = "$status\n配对密钥：${host.pairingCode}"
                         }
                     }
                 }
-                peerStatus?.text = "正在启动本机设备广播……\\n配对密钥：${peerHost?.pairingCode}"
+                peerStatus?.text = "正在启动本机设备广播……\n配对密钥：${peerHost?.pairingCode}"
             }
         })
         root.addView(Button(this).apply {
