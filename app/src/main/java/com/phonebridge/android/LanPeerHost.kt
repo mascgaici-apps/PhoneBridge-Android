@@ -28,6 +28,11 @@ class LanPeerHost(context: Context) {
             try {
                 val socket = ServerSocket(0)
                 server = socket
+                if (!running.get()) {
+                    socket.close()
+                    server = null
+                    return@execute
+                }
                 val service = NsdServiceInfo().apply {
                     serviceName = "PhoneBridge-${Build.MODEL.take(18)}"
                     serviceType = LanPeerDiscovery.SERVICE_TYPE
