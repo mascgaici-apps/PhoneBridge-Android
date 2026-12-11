@@ -7,6 +7,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 object PeerSessionRegistry {
     private val sessions = CopyOnWriteArraySet<SecurePeerSession>()
     @Volatile private var videoConfig: JSONObject? = null
+    @Volatile private var incomingVideoConfig: JSONObject? = null
     @Volatile var onIncomingVideoPacket: ((JSONObject) -> Unit)? = null
 
     fun add(session: SecurePeerSession) { sessions.add(session) }
@@ -16,10 +17,12 @@ object PeerSessionRegistry {
         broadcast(packet)
     }
     fun latestVideoConfig(): JSONObject? = videoConfig?.let { JSONObject(it.toString()) }
+    fun latestIncomingVideoConfig(): JSONObject? = incomingVideoConfig?.let { JSONObject(it.toString()) }
     fun broadcast(packet: JSONObject) {
         sessions.toList().forEach { it.send(packet) }
     }
     fun dispatch(packet: JSONObject) {
+        if (packet.optString("type") == "VIDEO_CONFIG") incomingVideoConfig = JSONObject(packet.toString())
         if (packet.optString("type").startsWith("VIDEO_")) onIncomingVideoPacket?.invoke(packet)
     }
     fun activeSessionCount(): Int = sessions.size
