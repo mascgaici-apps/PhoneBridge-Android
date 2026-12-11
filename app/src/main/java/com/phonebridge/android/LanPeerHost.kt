@@ -50,7 +50,7 @@ class LanPeerHost(context: Context) {
                 manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
                 while (running.get()) {
                     val client = socket.accept()
-                    executor.execute { identifyAndClose(client) }
+                    Thread({ identifyAndClose(client) }, "PhoneBridge-peer-identify").start()
                 }
             } catch (e: Exception) {
                 if (running.get()) onStatus("本机广播未能启动：${e.localizedMessage ?: "网络错误"}")
