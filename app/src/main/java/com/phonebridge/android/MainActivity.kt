@@ -412,8 +412,8 @@ class MainActivity : Activity() {
         if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return false
         val ratio = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat() /
             minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
-        val type = if (Build.VERSION.SDK_INT >= 30) display.type else Display.TYPE_UNKNOWN
-        val explicitExternal = type == Display.TYPE_HDMI || type == Display.TYPE_WIFI
+        val explicitExternal = name.contains("hdmi") || name.contains("displayport") ||
+            name.contains("usb") || name.contains("wireless") || name.contains("cast")
         return explicitExternal || ratio >= 1.45f
     }
 
