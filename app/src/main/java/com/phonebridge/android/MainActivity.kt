@@ -83,8 +83,25 @@ class MainActivity : Activity() {
                 text = action
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setOnClickListener { showNotice(action) }
+                setOnClickListener { if (index == 5 && (action == "设备能力检查" || action == "连接诊断")) showDiagnostics(action) else showNotice(action) }
             }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun showDiagnostics(title: String) {
+        root = baseLayout()
+        root.addView(Button(this).apply {
+            text = "← 返回权限与设备诊断"
+            setOnClickListener { showModule(5) }
+        })
+        root.addView(text(title, 24f, true).apply { setPadding(0, dp(12), 0, dp(12)) })
+        DeviceDiagnostics.snapshot(this).forEach { (label, value) ->
+            root.addView(text(label, 15f, true).apply { setPadding(0, dp(10), 0, dp(2)) })
+            root.addView(text(value, 14f, false).apply {
+                setTextColor(0xFF596273.toInt())
+                setPadding(0, 0, 0, dp(4))
+            })
         }
         setContentView(ScrollView(this).apply { addView(root) })
     }
