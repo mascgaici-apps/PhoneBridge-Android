@@ -195,6 +195,24 @@ class MainActivity : Activity() {
         root.addView(text("扫描局域网设备", 22f, true))
         root.addView(text("搜索同一 Wi-Fi / 局域网内正在广播 PhoneBridge 服务的设备。发现设备不等于已完成配对。", 14f, false))
         peerStatus = text("尚未开始扫描", 14f, false).also { root.addView(it) }
+        val pairingCodeView = text("本机配对密钥：尚未生成", 14f, false).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        root.addView(pairingCodeView)
+        root.addView(Button(this).apply {
+            text = "复制本机配对密钥"
+            isAllCaps = false
+            setOnClickListener {
+                val code = peerHost?.pairingCode
+                if (code.isNullOrBlank()) {
+                    peerStatus?.text = "请先点击“让本机可被发现”生成配对密钥。"
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("PhoneBridge pairing code", code))
+                    peerStatus?.text = "配对密钥已复制，请通过可信方式发送给另一台手机。"
+                }
+            }
+        })
         val addressInput = EditText(this).apply {
             hint = "对方手机 IP 地址"
             singleLine = true
@@ -240,9 +258,14 @@ class MainActivity : Activity() {
             setOnClickListener {
                 peerHost?.stop()
                 peerHost = LanPeerHost(this@MainActivity).also { host ->
-                    host.start { status -> runOnUiThread { peerStatus?.text = status } }
+                    pairingCodeView.text = "本机配对密钥：\\n${host.pairingCode}"
+                    host.start { status ->
+                        runOnUiThread {
+                            peerStatus?.text = "$status\\n配对密钥：${host.pairingCode}"
+                        }
+                    }
                 }
-                peerStatus?.text = "正在启动本机设备广播……"
+                peerStatus?.text = "正在启动本机设备广播……\\n配对密钥：${peerHost?.pairingCode}"
             }
         })
         root.addView(Button(this).apply {
@@ -268,7 +291,10 @@ class MainActivity : Activity() {
                 discovery?.stop()
                 peerHost?.stop()
                 peerHost = null
-                peerStatus?.text = "扫描与本机广播已停止"
+                peerClient?.close()
+                peerClient = null
+                pairingCodeView.text = "本机配对密钥：尚未生成"
+                peerStatus?.text = "扫描、广播和配对连接已停止"
             }
         })
         setContentView(ScrollView(this).apply { addView(root) })
