@@ -25,8 +25,9 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import rikka.shizuku.Shizuku;
 
@@ -39,11 +40,12 @@ public final class CoverMirrorActivity extends Activity {
     private static boolean bindRequested;
     private final Handler main = new Handler(Looper.getMainLooper());
     // Keep injected input ordered while never blocking the cover-screen UI thread.
-    private final ExecutorService inputQueue = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "PhoneBridge-CoverInput");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final ThreadPoolExecutor inputQueue = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(64), r -> {
+                Thread thread = new Thread(r, "PhoneBridge-CoverInput");
+                thread.setDaemon(true);
+                return thread;
+            }, new ThreadPoolExecutor.AbortPolicy());
     private SurfaceView surface;
     private TextView status;
     private boolean isCoverHost;
@@ -174,7 +176,9 @@ public final class CoverMirrorActivity extends Activity {
                     main.post(() -> updateStatus(failurePrefix + error.getMessage()));
                 }
             });
-        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+        } catch (java.util.concurrent.RejectedExecutionException overloaded) {
+            updateStatus("外屏操作过于频繁，部分操作未排队；请稍候再试。");
+        }
     }
 
     private void addKeyButton(LinearLayout parent, String label, int keyCode) {
