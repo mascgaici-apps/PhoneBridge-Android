@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
-import java.io.BufferedWriter
-import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
@@ -13,8 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Advertises this installation for discovery. The TCP endpoint only returns
- * a protocol identification line; it does not accept commands or expose input.
+ * Advertises this installation for discovery and accepts only the explicit
+ * authenticated pairing handshake. It does not yet accept remote input commands.
  */
 class LanPeerHost(context: Context) {
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -71,6 +69,7 @@ class LanPeerHost(context: Context) {
         try {
             val key = SecurePairingProtocol.authenticateServer(client, pairingCode)
             if (key != null && running.get()) {
+                client.soTimeout = 0
                 authenticatedSessions[client] = key
                 onStatus("已完成一台设备的加密身份验证。远程触控与画面消息通道仍在开发，当前不会误报为可控制。")
             } else {
