@@ -17,27 +17,35 @@ class SecurePeerSession(
     private val onClosed: () -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
+    private val started = AtomicBoolean(false)
     private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
     fun start() {
+        if (!started.compareAndSet(false, true)) return
         if (!running.compareAndSet(false, true)) return
         PeerSessionRegistry.add(this)
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
             .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
             .put("videoCodec", "H264").put("remoteInput", "ACCESSIBILITY_REQUIRED")
             .put("device", android.os.Build.MODEL))
+        if (!running.get()) return
         PeerSessionRegistry.latestVideoConfig()?.let { send(it) }
+        if (!running.get()) return
         Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
-        scheduler.scheduleAtFixedRate({
-            if (!running.get()) return@scheduleAtFixedRate
-            if (SystemClock.elapsedRealtime() - lastPongAt.get() > HEARTBEAT_TIMEOUT_MS) {
-                onStatus("对端心跳超时，安全会话已断开。")
-                close()
-            } else {
-                send(JSONObject().put("type", "PING").put("at", SystemClock.elapsedRealtime()))
-            }
-        }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        try {
+            scheduler.scheduleAtFixedRate({
+                if (!running.get()) return@scheduleAtFixedRate
+                if (SystemClock.elapsedRealtime() - lastPongAt.get() > HEARTBEAT_TIMEOUT_MS) {
+                    onStatus("对端心跳超时，安全会话已断开。")
+                    close()
+                } else {
+                    send(JSONObject().put("type", "PING").put("at", SystemClock.elapsedRealtime()))
+                }
+            }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        } catch (failure: java.util.concurrent.RejectedExecutionException) {
+            close()
+        }
     }
 
     private fun readLoop() {
