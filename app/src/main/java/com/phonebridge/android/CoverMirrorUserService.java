@@ -12,6 +12,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     // The mirrored source is the logical default display, not the cover host display.
     private static final String SOURCE_DISPLAY_ID = "0";
     private final Object lock = new Object();
+    // Serialize explicit fold-state changes with the background keep-alive reapply loop.
+    private final Object deviceStateLock = new Object();
     private Object activeMirror;
     private volatile boolean keepDualMode;
     private volatile String keepDualStateId;
@@ -86,6 +88,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String setDeviceState(String mode) {
         if ("main".equals(mode)) return resetDeviceState();
         if (!"dual".equals(mode) && !"cover".equals(mode)) return "ERROR: 不支持的设备状态：" + mode;
+        stopKeepDualMode();
         String states = run("/system/bin/cmd", "device_state", "print-states");
         if (!states.startsWith("exit=0")) return "ERROR: 无法读取系统折叠状态：" + states;
         java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
@@ -108,18 +111,19 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         if (targetId == null) return "ERROR: 当前 One UI 未报告所需的 " +
                 ("dual".equals(mode) ? "CONCURRENT_INNER_DEFAULT" : "CLOSED/FOLDED") +
                 " 状态；未修改系统状态。\n" + states;
-        String changed = run("/system/bin/cmd", "device_state", "state", targetId);
-        if (!changed.startsWith("exit=0")) return "ERROR: 系统拒绝切换设备状态：" + changed;
-        try { Thread.sleep(700L); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
-        String current = run("/system/bin/cmd", "device_state", "print-state");
-        String currentValue = current.contains("\n")
-                ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
-        if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
-            return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
+        synchronized (deviceStateLock) {
+            String changed = run("/system/bin/cmd", "device_state", "state", targetId);
+            if (!changed.startsWith("exit=0")) return "ERROR: 系统拒绝切换设备状态：" + changed;
+            try { Thread.sleep(700L); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
+            String current = run("/system/bin/cmd", "device_state", "print-state");
+            String currentValue = current.contains("\n")
+                    ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
+            if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
+                return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
+            }
         }
         if ("dual".equals(mode)) startKeepDualMode(targetId);
-        else stopKeepDualMode();
         return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。" +
                 ("dual".equals(mode) ? "；已启用唤醒后自动恢复双屏状态。" : "");
     }
@@ -127,19 +131,21 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     /** Clears both runtime and base-state overrides; reboot also clears these volatile overrides. */
     @Override public String resetDeviceState() {
         stopKeepDualMode();
-        String state = run("/system/bin/cmd", "device_state", "state", "reset");
-        if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
-        String baseState = run("/system/bin/cmd", "device_state", "base-state", "reset");
-        if (!baseState.startsWith("exit=0")) {
-            return "ERROR: 运行时状态已重置，但基础状态重置失败：" + baseState;
+        synchronized (deviceStateLock) {
+            String state = run("/system/bin/cmd", "device_state", "state", "reset");
+            if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
+            String baseState = run("/system/bin/cmd", "device_state", "base-state", "reset");
+            if (!baseState.startsWith("exit=0")) {
+                return "ERROR: 运行时状态已重置，但基础状态重置失败：" + baseState;
+            }
+            try { Thread.sleep(700L); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 恢复等待被中断"; }
+            String restored = run("/system/bin/cmd", "device_state", "print-state");
+            if (!restored.startsWith("exit=0")) {
+                return "ERROR: 状态覆盖已清除，但无法读取系统当前状态进行确认：" + restored;
+            }
+            return "OK: 已清除 PhoneBridge 设备状态覆盖；系统当前状态：\n" + restored;
         }
-        try { Thread.sleep(700L); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 恢复等待被中断"; }
-        String restored = run("/system/bin/cmd", "device_state", "print-state");
-        if (!restored.startsWith("exit=0")) {
-            return "ERROR: 状态覆盖已清除，但无法读取系统当前状态进行确认：" + restored;
-        }
-        return "OK: 已清除 PhoneBridge 设备状态覆盖；系统当前状态：\n" + restored;
     }
 
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
@@ -278,29 +284,34 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                         String activities = run("/system/bin/dumpsys", "activity", "activities");
                         boolean camera = activities.contains("com.sec.android.app.camera")
                                 || activities.contains("com.samsung.android.camera");
-                        if (awake && !locked && !camera
-                                && keepDualMode && stateId.equals(keepDualStateId)) {
-                            String current = run("/system/bin/cmd", "device_state", "print-state");
-                            String currentId = current.contains("\n")
-                                    ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
-                            if (!stateId.equals(currentId)
-                                    && keepDualMode && stateId.equals(keepDualStateId)) {
-                                String reapplied = run("/system/bin/cmd", "device_state", "state", stateId);
-                                if (reapplied.startsWith("exit=0")
-                                        && keepDualMode && stateId.equals(keepDualStateId)) {
-                                    Thread.sleep(1000L);
-                                    String confirmed = run("/system/bin/cmd", "device_state", "print-state");
-                                    String confirmedId = confirmed.contains("\n")
-                                            ? confirmed.substring(confirmed.indexOf("\n") + 1).trim() : confirmed.trim();
-                                    if (stateId.equals(confirmedId) && lastCoverDisplayId > 0
+                        if (awake && !locked && !camera) {
+                            String currentId = null;
+                            String reapplied = null;
+                            synchronized (deviceStateLock) {
+                                if (keepDualMode && stateId.equals(keepDualStateId)) {
+                                    String current = run("/system/bin/cmd", "device_state", "print-state");
+                                    currentId = current.contains("\n")
+                                            ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
+                                    if (!stateId.equals(currentId)
                                             && keepDualMode && stateId.equals(keepDualStateId)) {
-                                        String reopened = run("/system/bin/am", "start", "--display",
-                                                Integer.toString(lastCoverDisplayId), "-a",
-                                                "com.phonebridge.android.action.SHOW_COVER_MIRROR",
-                                                "-n", COMPONENT);
-                                        if (!reopened.startsWith("exit=0")) {
-                                            Log.w(TAG, "Unable to reopen cover mirror host: " + reopened);
-                                        }
+                                        reapplied = run("/system/bin/cmd", "device_state", "state", stateId);
+                                    }
+                                }
+                            }
+                            if (reapplied != null && reapplied.startsWith("exit=0")
+                                    && keepDualMode && stateId.equals(keepDualStateId)) {
+                                Thread.sleep(1000L);
+                                String confirmed = run("/system/bin/cmd", "device_state", "print-state");
+                                String confirmedId = confirmed.contains("\n")
+                                        ? confirmed.substring(confirmed.indexOf("\n") + 1).trim() : confirmed.trim();
+                                if (stateId.equals(confirmedId) && lastCoverDisplayId > 0
+                                        && keepDualMode && stateId.equals(keepDualStateId)) {
+                                    String reopened = run("/system/bin/am", "start", "--display",
+                                            Integer.toString(lastCoverDisplayId), "-a",
+                                            "com.phonebridge.android.action.SHOW_COVER_MIRROR",
+                                            "-n", COMPONENT);
+                                    if (!reopened.startsWith("exit=0")) {
+                                        Log.w(TAG, "Unable to reopen cover mirror host: " + reopened);
                                     }
                                 }
                             }
