@@ -26,6 +26,7 @@ class ExternalDesktopActivity : Activity() {
     private lateinit var appContainer: LinearLayout
     private var displayManager: DisplayManager? = null
     private var listenerRegistered = false
+    private var appColumns = 5
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -81,7 +82,16 @@ class ExternalDesktopActivity : Activity() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
-        status.text = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · DeX 风格桌面（非三星原生 DeX）"
+        val widthDp = metrics.widthPixels / resources.displayMetrics.density
+        appColumns = when {
+            metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
+            metrics.widthPixels > metrics.heightPixels && widthDp >= 1150f -> 7
+            metrics.widthPixels > metrics.heightPixels -> 6
+            widthDp >= 900f -> 5
+            else -> 4
+        }
+        status.text = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · ${appColumns}列 · DeX 风格桌面（非三星原生 DeX）"
+        if (::appContainer.isInitialized) populateApps()
     }
 
     private fun buildDesktop() {
@@ -148,7 +158,8 @@ class ExternalDesktopActivity : Activity() {
             })
             return
         }
-        apps.chunked(5).forEach { rowApps ->
+        val columns = appColumns.coerceAtLeast(1)
+        apps.chunked(columns).forEach { rowApps ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -158,7 +169,7 @@ class ExternalDesktopActivity : Activity() {
                     setMargins(dp(3), dp(3), dp(3), dp(3))
                 })
             }
-            repeat(5 - rowApps.size) {
+            repeat(columns - rowApps.size) {
                 row.addView(TextView(this), LinearLayout.LayoutParams(0, dp(116), 1f))
             }
             appContainer.addView(row)
