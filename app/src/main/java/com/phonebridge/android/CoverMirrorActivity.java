@@ -48,6 +48,7 @@ public final class CoverMirrorActivity extends Activity {
                 return thread;
             }, new ThreadPoolExecutor.AbortPolicy());
     private SurfaceView surface;
+    private LinearLayout mirrorRoot;
     private TextView status;
     private boolean isCoverHost;
     private boolean fixedFoldedLaunch;
@@ -73,6 +74,7 @@ public final class CoverMirrorActivity extends Activity {
         @Override public void onDisplayChanged(int displayId) {
             if (isCoverHost && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
                 mirrorGeometryReady = false;
+                updateCoverLayoutWeights();
                 main.removeCallbacks(refreshMirror);
                 main.postDelayed(refreshMirror, 180L);
             }
@@ -220,7 +222,8 @@ public final class CoverMirrorActivity extends Activity {
     }
 
     private void buildMirrorUi() {
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.HORIZONTAL); root.setBackgroundColor(0xFF000000);
+        mirrorRoot = new LinearLayout(this); mirrorRoot.setOrientation(LinearLayout.HORIZONTAL); mirrorRoot.setBackgroundColor(0xFF000000);
+        LinearLayout root = mirrorRoot;
         LinearLayout left = actionColumn();
         addKeyButton(left, "返回", 4); addKeyButton(left, "主页", 3); addKeyButton(left, "多任务", 187);
         Button restoreState = new Button(this); restoreState.setText("恢复自动折叠"); restoreState.setTextSize(10); restoreState.setPadding(1, 3, 1, 3); left.addView(restoreState, new LinearLayout.LayoutParams(-1, 0, 1)); restoreState.setOnClickListener(v -> restoreDeviceState());
@@ -259,6 +262,24 @@ public final class CoverMirrorActivity extends Activity {
         // leaving the remaining cover width for useful shortcut controls.
         float imageFraction = sourceAspect / hostAspect;
         return Math.max(0.36f, Math.min(0.62f, imageFraction * 1.08f));
+    }
+
+    private void updateCoverLayoutWeights() {
+        if (mirrorRoot == null || mirrorRoot.getChildCount() != 3) return;
+        float centerWeight = calculateCoverCenterWeight();
+        float sideWeight = (1f - centerWeight) / 2f;
+        View left = mirrorRoot.getChildAt(0);
+        View center = mirrorRoot.getChildAt(1);
+        View right = mirrorRoot.getChildAt(2);
+        LinearLayout.LayoutParams leftParams = (LinearLayout.LayoutParams) left.getLayoutParams();
+        LinearLayout.LayoutParams centerParams = (LinearLayout.LayoutParams) center.getLayoutParams();
+        LinearLayout.LayoutParams rightParams = (LinearLayout.LayoutParams) right.getLayoutParams();
+        leftParams.weight = sideWeight;
+        centerParams.weight = centerWeight;
+        rightParams.weight = sideWeight;
+        left.setLayoutParams(leftParams);
+        center.setLayoutParams(centerParams);
+        right.setLayoutParams(rightParams);
     }
 
     private LinearLayout actionColumn() {
