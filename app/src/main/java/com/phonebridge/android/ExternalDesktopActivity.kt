@@ -27,6 +27,7 @@ class ExternalDesktopActivity : Activity() {
     private var displayManager: DisplayManager? = null
     private var listenerRegistered = false
     private var appColumns = 5
+    private var desktopDensity = 1f
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -52,6 +53,7 @@ class ExternalDesktopActivity : Activity() {
             windowManager.defaultDisplay.displayId
         }
         displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        updateDesktopDensity()
         buildDesktop()
     }
 
@@ -82,8 +84,8 @@ class ExternalDesktopActivity : Activity() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
-        val displayDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
-        val widthDp = metrics.widthPixels / displayDensity
+        desktopDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+        val widthDp = metrics.widthPixels / desktopDensity
         appColumns = when {
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1150f -> 7
@@ -220,5 +222,18 @@ class ExternalDesktopActivity : Activity() {
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun updateDesktopDensity() {
+        if (desktopDisplayId == Display.DEFAULT_DISPLAY) {
+            desktopDensity = resources.displayMetrics.density
+            return
+        }
+        val target = displayManager?.getDisplay(desktopDisplayId) ?: return
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        target.getRealMetrics(metrics)
+        desktopDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+    }
+
+    /** All launcher dimensions must use the target display density, not the host activity density. */
+    private fun dp(value: Int): Int = (value * desktopDensity).toInt()
 }
