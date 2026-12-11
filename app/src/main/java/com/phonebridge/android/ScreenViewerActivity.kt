@@ -117,7 +117,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                 }
             }
         }, LinearLayout.LayoutParams(-1, -2))
-        surfaceView.setOnTouchListener { view, event -> { view, event ->
+        surfaceView.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchGestureInvalid = false
