@@ -15,6 +15,7 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
     private companion object {
         const val MAX_DECODE_PIXELS = 16_777_216L
         const val MAX_CODEC_CONFIG_BYTES = 512 * 1024
+        const val MAX_ACCESS_UNIT_BYTES = 8 * 1024 * 1024
     }
 
     @Synchronized
@@ -29,39 +30,59 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoWidth, videoHeight)
         if (csd0 != null) format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
         if (csd1 != null) format.setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(csd1))
-        val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        decoder.configure(format, surface, null, 0)
-        decoder.start()
-        codec = decoder
-        width = videoWidth
-        height = videoHeight
-        running.set(true)
+        val candidate = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        try {
+            candidate.configure(format, surface, null, 0)
+            candidate.start()
+            codec = candidate
+            width = videoWidth
+            height = videoHeight
+            running.set(true)
+        } catch (failure: Throwable) {
+            // Keep a partially configured codec from leaking when configure/start fails.
+            runCatching { candidate.stop() }
+            runCatching { candidate.release() }
+            codec = null
+            width = 0
+            height = 0
+            running.set(false)
+            throw failure
+        }
     }
 
     @Synchronized
     fun queueAccessUnit(data: ByteArray, presentationTimeUs: Long, flags: Int) {
-        val decoder = codec ?: return
+        val activeCodec = codec ?: return
         if (!running.get()) return
-        val inputIndex = decoder.dequeueInputBuffer(10_000)
-        if (inputIndex < 0) return
-        val input = decoder.getInputBuffer(inputIndex)
-        if (input == null) {
-            runCatching { decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0) }
-            return
+        require(data.isNotEmpty() && data.size <= MAX_ACCESS_UNIT_BYTES) {
+            "Unsupported or oversized H.264 access unit"
         }
-        input.clear()
-        if (data.size > input.remaining()) {
-            // Return the dequeued slot even when an access unit is oversized.
-            decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0)
-            return
-        }
-        input.put(data)
-        decoder.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, flags)
-        val info = MediaCodec.BufferInfo()
-        while (true) {
-            val outputIndex = decoder.dequeueOutputBuffer(info, 0)
-            if (outputIndex < 0) break
-            decoder.releaseOutputBuffer(outputIndex, true)
+        try {
+            val inputIndex = activeCodec.dequeueInputBuffer(10_000)
+            if (inputIndex < 0) return
+            val input = activeCodec.getInputBuffer(inputIndex)
+            if (input == null) {
+                runCatching { activeCodec.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0) }
+                return
+            }
+            input.clear()
+            if (data.size > input.remaining()) {
+                // Return the dequeued slot even when an access unit is oversized.
+                activeCodec.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0)
+                return
+            }
+            input.put(data)
+            activeCodec.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, flags)
+            val info = MediaCodec.BufferInfo()
+            while (true) {
+                val outputIndex = activeCodec.dequeueOutputBuffer(info, 0)
+                if (outputIndex < 0) break
+                activeCodec.releaseOutputBuffer(outputIndex, true)
+            }
+        } catch (failure: Exception) {
+            // A codec that throws during buffer I/O is no longer safe to reuse.
+            stopCodec()
+            throw failure
         }
     }
 
