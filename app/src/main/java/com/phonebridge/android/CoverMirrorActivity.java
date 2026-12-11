@@ -1,0 +1,186 @@
+package com.phonebridge.android;
+
+import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.hardware.display.DisplayManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.MotionEvent;
+import android.view.SurfaceControl;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import rikka.shizuku.Shizuku;
+
+/** Mirrors the system's default display onto the Z Flip cover display. */
+public final class CoverMirrorActivity extends Activity {
+    private static final int REQUEST_SHIZUKU = 721;
+    private static final int USER_SERVICE_VERSION = 1;
+    private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
+    private static ICoverMirrorService bridge;
+    private static boolean bindRequested;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private SurfaceView surface;
+    private TextView status;
+    private boolean isCoverHost;
+    private boolean surfaceReady;
+    private float downX, downY;
+    private long downAt;
+    private int sourceWidth, sourceHeight;
+
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            bridge = ICoverMirrorService.Stub.asInterface(binder);
+            bindRequested = false;
+            if (isCoverHost) attachWhenReady();
+            else {
+                try { updateStatus(bridge.startCoverMirror()); }
+                catch (Exception e) { updateStatus("启动外屏镜像失败：" + e.getMessage()); }
+                main.postDelayed(() -> finish(), 500);
+            }
+        }
+        @Override public void onServiceDisconnected(ComponentName name) { bridge = null; bindRequested = false; }
+    };
+    private final Shizuku.OnBinderReceivedListener binderListener = () -> bindUserService();
+    private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
+        if (requestCode == REQUEST_SHIZUKU && grantResult == PackageManager.PERMISSION_GRANTED) bindUserService();
+        else updateStatus("未授予 Shizuku 权限。请授权后重新打开镜像。");
+    };
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        int displayId = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
+        isCoverHost = displayId == 1 || getIntent().getBooleanExtra("phonebridge_cover_host", false);
+        if (isCoverHost) buildMirrorUi();
+        else buildLauncherUi();
+        Shizuku.addBinderReceivedListenerSticky(binderListener);
+        Shizuku.addRequestPermissionResultListener(permissionListener);
+        bindUserService();
+    }
+
+    private Shizuku.UserServiceArgs userServiceArgs() {
+        return new Shizuku.UserServiceArgs(new ComponentName(this, CoverMirrorUserService.class))
+                .processNameSuffix("cover_mirror").tag("phonebridge-cover-mirror")
+                .debuggable((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+                .version(USER_SERVICE_VERSION);
+    }
+
+    private void bindUserService() {
+        if (!Shizuku.pingBinder()) { updateStatus("请先启动 Shizuku（无线调试配对后启动），再回来开启镜像。"); return; }
+        try {
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(REQUEST_SHIZUKU);
+                updateStatus("等待你授予 PhoneBridge Shizuku 权限……");
+                return;
+            }
+            if (bridge == null && !bindRequested) {
+                bindRequested = true;
+                Shizuku.bindUserService(userServiceArgs(), connection);
+                updateStatus("正在连接系统显示辅助服务……");
+            } else if (bridge != null && isCoverHost) attachWhenReady();
+        } catch (Throwable e) { bindRequested = false; updateStatus("Shizuku 连接失败：" + e.getMessage()); }
+    }
+
+    private void buildLauncherUi() {
+        LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); layout.setPadding(28, 28, 28, 28);
+        TextView title = new TextView(this); title.setText("内屏完整画面 → Z Flip 外屏"); title.setTextSize(22); layout.addView(title);
+        status = new TextView(this); status.setText("正在准备 Shizuku 授权……"); layout.addView(status);
+        Button retry = new Button(this); retry.setText("重新连接并启动外屏镜像"); retry.setOnClickListener(v -> bindUserService()); layout.addView(retry);
+        Button close = new Button(this); close.setText("返回"); close.setOnClickListener(v -> finish()); layout.addView(close);
+        setContentView(layout);
+    }
+
+    private void buildMirrorUi() {
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.HORIZONTAL); root.setBackgroundColor(0xFF000000);
+        LinearLayout left = actionColumn();
+        addKeyButton(left, "返回", 4); addKeyButton(left, "主页", 3); addKeyButton(left, "多任务", 187);
+        FrameLayout center = new FrameLayout(this);
+        surface = new SurfaceView(this); center.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        status = new TextView(this); status.setTextColor(0xFFFFFFFF); status.setTextSize(11); status.setBackgroundColor(0x99000000); status.setText("正在连接系统画面……");
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-2, -2); sp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; center.addView(status, sp);
+        LinearLayout right = actionColumn();
+        addKeyButton(right, "音量+", 24); addKeyButton(right, "音量-", 25); addKeyButton(right, "锁屏", 26);
+        root.addView(left, new LinearLayout.LayoutParams(0, -1, 0.19f));
+        root.addView(center, new LinearLayout.LayoutParams(0, -1, 0.62f));
+        root.addView(right, new LinearLayout.LayoutParams(0, -1, 0.19f));
+        setContentView(root);
+        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder holder) { surfaceReady = true; attachWhenReady(); }
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { surfaceReady = true; attachWhenReady(); }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; if (bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { } }
+        });
+        surface.setOnTouchListener((view, event) -> handleTouch(event));
+    }
+
+    private LinearLayout actionColumn() {
+        LinearLayout column = new LinearLayout(this); column.setOrientation(LinearLayout.VERTICAL); column.setGravity(android.view.Gravity.CENTER); column.setPadding(2, 8, 2, 8); return column;
+    }
+    private void addKeyButton(LinearLayout parent, String label, int keyCode) {
+        Button button = new Button(this); button.setText(label); button.setTextSize(10); button.setMinWidth(0); button.setPadding(1, 3, 1, 3);
+        parent.addView(button, new LinearLayout.LayoutParams(-1, 0, 1));
+        button.setOnClickListener(v -> { if (bridge != null) try { bridge.keyEvent(keyCode); } catch (Exception e) { updateStatus(e.getMessage()); } });
+    }
+
+    private void readSourceSize() {
+        Display source = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplay(Display.DEFAULT_DISPLAY);
+        if (source == null) return;
+        DisplayMetrics metrics = new DisplayMetrics();
+        source.getRealMetrics(metrics);
+        sourceWidth = metrics.widthPixels; sourceHeight = metrics.heightPixels;
+    }
+
+    private void attachWhenReady() {
+        if (!isCoverHost || !surfaceReady || surface == null || bridge == null || android.os.Build.VERSION.SDK_INT < 29) return;
+        readSourceSize();
+        SurfaceControl host = surface.getSurfaceControl();
+        if (host == null || !host.isValid() || sourceWidth <= 0 || sourceHeight <= 0) return;
+        try {
+            String result = bridge.attachCoverSurface(host, surface.getWidth(), surface.getHeight(), sourceWidth, sourceHeight);
+            updateStatus(result);
+            if (result.startsWith("系统画面镜像已附着")) main.postDelayed(() -> { if (status != null) status.setVisibility(View.GONE); }, 1500);
+        } catch (Exception e) { updateStatus("镜像附着失败：" + e.getMessage()); }
+    }
+
+    private float[] mapToSource(float x, float y) {
+        float scale = Math.min(surface.getWidth() / (float) sourceWidth, surface.getHeight() / (float) sourceHeight);
+        float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
+        float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
+        return new float[]{Math.max(0, Math.min(sourceWidth - 1, (x - offsetX) / scale)), Math.max(0, Math.min(sourceHeight - 1, (y - offsetY) / scale))};
+    }
+    private boolean handleTouch(MotionEvent event) {
+        if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) { downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis(); return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+            float[] from = mapToSource(downX, downY); float[] to = mapToSource(event.getX(), event.getY());
+            try {
+                if (Math.hypot(event.getX() - downX, event.getY() - downY) < 12) bridge.tap(Math.round(to[0]), Math.round(to[1]));
+                else bridge.swipe(Math.round(from[0]), Math.round(from[1]), Math.round(to[0]), Math.round(to[1]), (int) (System.currentTimeMillis() - downAt));
+            } catch (Exception e) { updateStatus("触控转发失败：" + e.getMessage()); }
+            return true;
+        }
+        return true;
+    }
+
+    private void updateStatus(String value) { if (status != null) { status.setVisibility(View.VISIBLE); status.setText(value); } }
+
+    @Override protected void onDestroy() {
+        Shizuku.removeBinderReceivedListener(binderListener);
+        Shizuku.removeRequestPermissionResultListener(permissionListener);
+        if (isCoverHost && isFinishing() && bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+}

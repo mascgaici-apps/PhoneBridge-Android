@@ -168,6 +168,8 @@ class MainActivity : Activity() {
         when {
             feature == "扫描局域网设备" -> showPeerDiscovery()
             feature == "查看已连接设备画面" -> startActivity(Intent(this, ScreenViewerActivity::class.java))
+            feature == "内屏投射到外屏" || feature == "无可用内屏时使用外屏" ->
+                startActivity(Intent(this, CoverMirrorActivity::class.java))
             feature == "开启被控手机远程触控权限" -> startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             feature == "请求屏幕共享授权" -> requestProjection()
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
