@@ -22,17 +22,17 @@ class SecurePeerSession(
     private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
 
-    @Synchronized fun start() {
-        if (closed.get() || !started.compareAndSet(false, true)) return
-        if (!running.compareAndSet(false, true)) return
+    @Synchronized fun start(): Boolean {
+        if (closed.get() || !started.compareAndSet(false, true)) return false
+        if (!running.compareAndSet(false, true)) return false
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
             .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
             .put("videoCodec", "H264").put("remoteInput", "ACCESSIBILITY_REQUIRED")
             .put("device", android.os.Build.MODEL))
-        if (!running.get()) return
+        if (!running.get()) return false
         // Registration and cached-config replay are atomic with respect to stream broadcasts.
         PeerSessionRegistry.addWithLatestVideoConfig(this)
-        if (!running.get()) return
+        if (!running.get()) return false
         Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
         try {
             scheduler.scheduleAtFixedRate({
@@ -46,7 +46,9 @@ class SecurePeerSession(
             }, HEARTBEAT_INTERVAL_MS, HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS)
         } catch (failure: java.util.concurrent.RejectedExecutionException) {
             close()
+            return false
         }
+        return running.get() && !closed.get()
     }
 
     private fun readLoop() {
