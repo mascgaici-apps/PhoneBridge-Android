@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-/** Authenticated peer message loop; video frames and remote input are separate stages. */
+/** Authenticated peer message loop for capabilities, keepalive and stream packets. */
 class SecurePeerSession(
     private val channel: SecureSocketChannel,
     private val localRole: String,
@@ -22,10 +22,12 @@ class SecurePeerSession(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        PeerSessionRegistry.add(this)
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
             .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
-            .put("videoCodec", "H264_PENDING").put("remoteInput", "NOT_AVAILABLE")
+            .put("videoCodec", "H264").put("remoteInput", "NOT_AVAILABLE")
             .put("device", android.os.Build.MODEL))
+        PeerSessionRegistry.latestVideoConfig()?.let { send(it) }
         Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
         scheduler.scheduleAtFixedRate({
             if (!running.get()) return@scheduleAtFixedRate
@@ -55,7 +57,7 @@ class SecurePeerSession(
                         }
                         onStatus("安全会话在线；对端：" + packet.optString("device", "Android") +
                             "，角色：" + packet.optString("role", "未知") +
-                            "。视频编码和远程输入仍待接入。")
+                            "。H.264 视频接收通道已接入；远程触控仍待实现。")
                         onMessage(packet)
                     }
                     "CLOSE" -> {
@@ -63,7 +65,10 @@ class SecurePeerSession(
                         close()
                         return
                     }
-                    else -> onMessage(packet)
+                    else -> {
+                        PeerSessionRegistry.dispatch(packet)
+                        onMessage(packet)
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -83,6 +88,7 @@ class SecurePeerSession(
 
     override fun close() {
         if (!running.compareAndSet(true, false)) return
+        PeerSessionRegistry.remove(this)
         scheduler.shutdownNow()
         runCatching { channel.close() }
         onClosed()
