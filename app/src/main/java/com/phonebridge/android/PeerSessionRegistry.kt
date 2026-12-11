@@ -15,7 +15,10 @@ object PeerSessionRegistry {
         // Keep registration and config replay ordered with VIDEO_CONFIG / VIDEO_STOP broadcasts.
         videoConfig?.let { session.send(JSONObject(it.toString())) }
     }
-    @Synchronized fun remove(session: SecurePeerSession) { sessions.remove(session) }
+    // CopyOnWriteArraySet is thread-safe; do not acquire the registry monitor here.
+    // send() may close a session while a synchronized broadcast is in progress, and
+    // close() calls remove(). Keeping remove lock-free avoids registry/session lock inversion.
+    fun remove(session: SecurePeerSession) { sessions.remove(session) }
     @Synchronized fun publishVideoConfig(packet: JSONObject) {
         videoConfig = JSONObject(packet.toString())
         sessions.toList().forEach { it.send(packet) }
