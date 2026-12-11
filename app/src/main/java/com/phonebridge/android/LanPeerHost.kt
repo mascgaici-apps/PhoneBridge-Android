@@ -125,9 +125,13 @@ class LanPeerHost(context: Context) {
                     // The peer may disconnect immediately; onClosed must be able to
                     // clear this flag without a later write re-locking pairing.
                     pairingCompleted.set(true)
-                    session.start()
-                    completed = true
-                    onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
+                    if (session.start()) {
+                        completed = true
+                        onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
+                    } else {
+                        runCatching { session.close() }
+                        runCatching { client.close() }
+                    }
                 } else {
                     client.close()
                 }
