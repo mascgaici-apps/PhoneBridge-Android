@@ -30,8 +30,8 @@ object SecurePairingProtocol {
 
     fun authenticateServer(socket: Socket, pairingCode: String): ByteArray? {
         socket.soTimeout = 8_000
-        val input = socket.getInputStream().buffered()
-        val output = socket.getOutputStream().buffered()
+        val input = socket.getInputStream()
+        val output = socket.getOutputStream()
         output.write("$BANNER\n".toByteArray(Charsets.UTF_8))
         output.flush()
 
@@ -68,8 +68,8 @@ object SecurePairingProtocol {
 
     fun authenticateClient(socket: Socket, pairingCode: String): ByteArray? {
         socket.soTimeout = 8_000
-        val input = socket.getInputStream().buffered()
-        val output = socket.getOutputStream().buffered()
+        val input = socket.getInputStream()
+        val output = socket.getOutputStream()
         if (readUtfLine(input) != BANNER) return null
 
         val token = decodeCode(pairingCode) ?: return null

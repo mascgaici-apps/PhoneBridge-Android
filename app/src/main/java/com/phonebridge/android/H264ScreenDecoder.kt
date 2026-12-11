@@ -9,8 +9,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
     private val running = AtomicBoolean(false)
     private var codec: MediaCodec? = null
-    private var width = 0
-    private var height = 0
 
     @Synchronized
     fun configure(videoWidth: Int, videoHeight: Int, csd0: ByteArray?, csd1: ByteArray?) {
@@ -20,12 +18,16 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
         if (csd0 != null) format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
         if (csd1 != null) format.setByteBuffer("csd-1", java.nio.ByteBuffer.wrap(csd1))
         val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        decoder.configure(format, surface, null, 0)
-        decoder.start()
-        codec = decoder
-        width = videoWidth
-        height = videoHeight
-        running.set(true)
+        try {
+            decoder.configure(format, surface, null, 0)
+            decoder.start()
+            codec = decoder
+            running.set(true)
+        } catch (failure: Exception) {
+            runCatching { decoder.stop() }
+            decoder.release()
+            throw failure
+        }
     }
 
     @Synchronized
@@ -34,11 +36,21 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
         if (!running.get()) return
         val inputIndex = decoder.dequeueInputBuffer(10_000)
         if (inputIndex < 0) return
-        val input = decoder.getInputBuffer(inputIndex) ?: return
+        val input = decoder.getInputBuffer(inputIndex)
+        if (input == null) {
+            // Return the dequeued input slot instead of starving the decoder.
+            runCatching { decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0) }
+            return
+        }
         input.clear()
-        if (data.size > input.remaining()) return
+        if (data.size > input.remaining()) {
+            // Every successfully dequeued slot must be queued back, even for a
+            // malformed/oversized access unit, or the decoder eventually stalls.
+            decoder.queueInputBuffer(inputIndex, 0, 0, presentationTimeUs, 0)
+            return
+        }
         input.put(data)
-        decoder.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, 0)
+        decoder.queueInputBuffer(inputIndex, 0, data.size, presentationTimeUs, flags)
         val info = MediaCodec.BufferInfo()
         while (true) {
             val outputIndex = decoder.dequeueOutputBuffer(info, 0)

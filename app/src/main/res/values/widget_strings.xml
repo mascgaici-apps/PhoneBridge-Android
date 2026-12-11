@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="widget_description">PhoneBridge Flex Window shortcuts for dual-phone rescue and cover-screen tools.</string>
-    <string name="accessibility_service_description">允许 PhoneBridge 在您明确开启远程控制后接收另一台已配对设备发送的点击和滑动手势。</string>
-</resources>
