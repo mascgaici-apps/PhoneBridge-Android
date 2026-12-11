@@ -103,7 +103,7 @@ public final class CoverMirrorActivity extends Activity {
                     String finalResult = result;
                     main.post(() -> {
                         updateStatus(finalResult);
-                        main.postDelayed(this::finish, 500L);
+                        main.postDelayed(CoverMirrorActivity.this::finish, 500L);
                     });
                 }, "PhoneBridge-cover-launch").start();
             }
