@@ -18,6 +18,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private var discovery: LanPeerDiscovery? = null
+    private var peerHost: LanPeerHost? = null
     private var peerStatus: TextView? = null
     private var projectionStatus: TextView? = null
 
@@ -65,6 +66,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         discovery?.stop()
         discovery = null
+        peerHost?.stop()
+        peerHost = null
         super.onDestroy()
     }
 
@@ -77,6 +80,8 @@ class MainActivity : Activity() {
     private fun showHome() {
         discovery?.stop()
         discovery = null
+        peerHost?.stop()
+        peerHost = null
         root = baseLayout()
         root.addView(text("Phone Bridge", 28f, true))
         root.addView(text("简单、直接的折叠屏协作工具", 14f, false).apply {
@@ -110,6 +115,8 @@ class MainActivity : Activity() {
     private fun showModule(index: Int) {
         discovery?.stop()
         discovery = null
+        peerHost?.stop()
+        peerHost = null
         val module = modules[index]
         root = baseLayout()
         root.addView(Button(this).apply {
@@ -173,6 +180,17 @@ class MainActivity : Activity() {
         root.addView(text("搜索同一 Wi-Fi / 局域网内正在广播 PhoneBridge 服务的设备。发现设备不等于已完成配对。", 14f, false))
         peerStatus = text("尚未开始扫描", 14f, false).also { root.addView(it) }
         root.addView(Button(this).apply {
+            text = "让本机可被发现"
+            isAllCaps = false
+            setOnClickListener {
+                peerHost?.stop()
+                peerHost = LanPeerHost(this@MainActivity).also { host ->
+                    host.start { status -> runOnUiThread { peerStatus?.text = status } }
+                }
+                peerStatus?.text = "正在启动本机设备广播……"
+            }
+        })
+        root.addView(Button(this).apply {
             text = "开始扫描"
             isAllCaps = false
             setOnClickListener {
@@ -189,11 +207,13 @@ class MainActivity : Activity() {
             }
         })
         root.addView(Button(this).apply {
-            text = "停止扫描"
+            text = "停止扫描 / 广播"
             isAllCaps = false
             setOnClickListener {
                 discovery?.stop()
-                peerStatus?.text = "扫描已停止"
+                peerHost?.stop()
+                peerHost = null
+                peerStatus?.text = "扫描与本机广播已停止"
             }
         })
         setContentView(ScrollView(this).apply { addView(root) })
