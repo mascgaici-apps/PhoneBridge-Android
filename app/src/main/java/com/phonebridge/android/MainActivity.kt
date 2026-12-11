@@ -215,7 +215,7 @@ class MainActivity : Activity() {
         })
         val addressInput = EditText(this).apply {
             hint = "对方手机 IP 地址"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
         val portInput = EditText(this).apply {
