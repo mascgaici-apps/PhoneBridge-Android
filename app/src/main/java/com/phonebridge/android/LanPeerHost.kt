@@ -98,38 +98,47 @@ class LanPeerHost(context: Context) {
                 return
             }
             var completed = false
+            var pendingSession: SecurePeerSession? = null
             try {
-            val key = SecurePairingProtocol.authenticateServer(client, pairingCode) {
-                pairingAttempts.incrementAndGet() <= MAX_PAIRING_ATTEMPTS
-            }
-            if (key != null && running.get()) {
-                client.soTimeout = 0
-                val channel = SecureSocketChannel(client, key, isServer = true)
-                key.fill(0)
-                val session = SecurePeerSession(
-                    channel = channel,
-                    localRole = "HOST",
-                    onStatus = onStatus,
-                    onClosed = {
-                        authenticatedSessions.remove(client)
-                        pairingInProgress.set(false)
-                        // Allow a fresh authenticated reconnect while the short-lived
-                        // pairing code is still valid and the attempt budget remains.
-                        pairingCompleted.set(false)
-                    }
-                )
-                authenticatedSessions[client] = session
-                pairingCompleted.set(true)
-                completed = true
-                onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
-                session.start()
-            } else {
-                client.close()
-            }
-        } catch (_: Exception) {
-            runCatching { client.close() }
+                val key = SecurePairingProtocol.authenticateServer(client, pairingCode) {
+                    pairingAttempts.incrementAndGet() <= MAX_PAIRING_ATTEMPTS
+                }
+                if (key != null && running.get()) {
+                    client.soTimeout = 0
+                    val channel = SecureSocketChannel(client, key, isServer = true)
+                    key.fill(0)
+                    val session = SecurePeerSession(
+                        channel = channel,
+                        localRole = "HOST",
+                        onStatus = onStatus,
+                        onClosed = {
+                            authenticatedSessions.remove(client)
+                            pairingInProgress.set(false)
+                            // Allow a fresh authenticated reconnect while the short-lived
+                            // pairing code is still valid and the attempt budget remains.
+                            pairingCompleted.set(false)
+                        }
+                    )
+                    pendingSession = session
+                    authenticatedSessions[client] = session
+                    session.start()
+                    pairingCompleted.set(true)
+                    completed = true
+                    onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
+                } else {
+                    client.close()
+                }
+            } catch (_: Exception) {
+                pendingSession?.let { session ->
+                    authenticatedSessions.remove(client, session)
+                    runCatching { session.close() }
+                }
+                runCatching { client.close() }
             } finally {
-                if (!completed) pairingInProgress.set(false)
+                if (!completed) {
+                    pairingInProgress.set(false)
+                    pairingCompleted.set(false)
+                }
             }
         } finally {
             acceptedClients.remove(client)
