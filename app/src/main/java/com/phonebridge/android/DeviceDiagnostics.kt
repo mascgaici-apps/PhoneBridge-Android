@@ -78,7 +78,6 @@ object DeviceDiagnostics {
             if ((display.flags and Display.FLAG_PRESENTATION) != 0) add("PRESENTATION")
             if ((display.flags and Display.FLAG_SECURE) != 0) add("SECURE")
             if ((display.flags and Display.FLAG_PRIVATE) != 0) add("PRIVATE")
-            if ((display.flags and Display.FLAG_OWN_CONTENT_ONLY) != 0) add("OWN_CONTENT_ONLY")
         }.joinToString().ifBlank { "无特殊公开标志" }
         return "${display.name} (id=${display.displayId})\n${metrics.widthPixels}x${metrics.heightPixels}, ${metrics.densityDpi} DPI; state=$state; rotation=${display.rotation}; flags=$flags\ncurrent=${display.mode.physicalWidth}x${display.mode.physicalHeight}@${display.refreshRate}Hz; modes=$modeList"
     }
