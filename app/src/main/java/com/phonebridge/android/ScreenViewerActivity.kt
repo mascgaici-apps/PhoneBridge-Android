@@ -277,6 +277,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         val registration = PeerSessionRegistry.registerIncomingVideoPacketHandlerWithLatestConfig { packet ->
             if (!destroyed.get() && surfaceGeneration.get() == generation) {
                 synchronized(pendingGate) {
+                    // Recheck after acquiring the gate: surfaceDestroyed() may have
+                    // invalidated this callback while it was waiting for registration.
+                    if (destroyed.get() || surfaceGeneration.get() != generation) return@synchronized
                     if (registrationReady) enqueueVideoPacket(packet)
                     else pendingPackets.add(JSONObject(packet.toString()))
                 }
