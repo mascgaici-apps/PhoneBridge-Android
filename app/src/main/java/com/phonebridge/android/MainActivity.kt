@@ -1,6 +1,7 @@
 package com.phonebridge.android
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -15,6 +16,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.view.Display
 
 /**
  * PhoneBridge deliberately exposes only three top-level destinations.
@@ -175,6 +179,7 @@ class MainActivity : Activity() {
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
                 feature == "显示设备检测" -> showDiagnostics(feature)
             feature == "拆除内屏 / 固定折叠设备模式" -> showFixedFoldedMode()
+            feature == "双屏工作" || feature == "单外屏工作" -> showExternalDesktopChooser(feature)
             feature == "无可用内屏时使用外屏" -> showCoverScreenSetup()
             feature == "外屏显示与触控校准" -> showCoverScreenSetup()
             feature == "配对与连接说明" -> showInformation(
@@ -352,6 +357,66 @@ class MainActivity : Activity() {
         root.addView(text("镜像需要 Shizuku 正在运行并已授权。此入口不会代替系统开机画面，也不能保证绕过 One UI 的安全窗口限制；拆除内屏后的完整接管仍需在目标设备上实测。", 13f, false).apply { setPadding(0, dp(8), 0, 0) })
         setContentView(ScrollView(this).apply { addView(root) })
     }
+    private fun showExternalDesktopChooser(mode: String) {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text(if (mode == "单外屏工作") "外接屏单屏桌面" else "双屏工作 / 外接屏桌面", 22f, true))
+        root.addView(text(
+            "选择系统当前识别到的外接显示器，在该屏启动 PhoneBridge 桌面启动器。桌面提供应用列表和底部任务栏，可把兼容的应用启动到外接屏。此功能是 DeX 风格桌面入口，不是三星原生 DeX；应用窗口形态仍由 One UI / Android 的多窗口策略决定。",
+            14f, false
+        ).apply { setPadding(0, dp(10), 0, dp(12)) })
+
+        val manager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        val candidates = manager.displays.filter { isExternalDesktopDisplay(it) }
+        if (candidates.isEmpty()) {
+            root.addView(text(
+                "目前没有检测到可用的外接显示器。请连接支持视频输出的 USB-C 便携屏（通常需要 DP Alt Mode），然后重新检测。USB Host 能力本身不代表 USB-C 视频输出已启用。",
+                14f, false
+            ).apply { setPadding(0, dp(8), 0, dp(12)) })
+        } else {
+            candidates.forEach { display ->
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                display.getRealMetrics(metrics)
+                root.addView(Button(this).apply {
+                    text = "${display.name}  ·  ${metrics.widthPixels} × ${metrics.heightPixels}"
+                    isAllCaps = false
+                    setOnClickListener {
+                        val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java)
+                        try {
+                            val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
+                            startActivity(intent, options.toBundle())
+                        } catch (error: Exception) {
+                            showInformation("外接屏启动失败", "系统未允许 PhoneBridge 在该显示器启动桌面：${error.localizedMessage ?: "显示器或系统策略限制"}")
+                        }
+                    }
+                }.apply { setPadding(dp(8), dp(8), dp(8), dp(8)) })
+            }
+        }
+        root.addView(Button(this).apply {
+            text = "重新检测显示器"
+            isAllCaps = false
+            setOnClickListener { showExternalDesktopChooser(mode) }
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun isExternalDesktopDisplay(display: Display): Boolean {
+        if (display.displayId == Display.DEFAULT_DISPLAY) return false
+        val name = display.name?.lowercase(java.util.Locale.ROOT) ?: ""
+        if (name.contains("cover") || name.contains("flex") || name.contains("sub display")) return false
+        if (name.contains("virtual") || name.contains("overlay")) return false
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return false
+        val ratio = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat() /
+            minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+        val type = if (Build.VERSION.SDK_INT >= 30) display.type else Display.TYPE_UNKNOWN
+        val explicitExternal = type == Display.TYPE_HDMI || type == Display.TYPE_WIFI
+        return explicitExternal || ratio >= 1.45f
+    }
+
     private fun showFixedFoldedMode() {
         root = baseLayout()
         addBackButton()

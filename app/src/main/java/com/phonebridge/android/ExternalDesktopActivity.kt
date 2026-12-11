@@ -1,0 +1,156 @@
+package com.phonebridge.android
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * Lightweight DeX-style launcher shell for a real secondary display.
+ * App windowing is still controlled by Android / the device manufacturer.
+ */
+class ExternalDesktopActivity : Activity() {
+    private var desktopDisplayId = 0
+    private lateinit var status: TextView
+    private lateinit var appContainer: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        desktopDisplayId = display?.displayId ?: 0
+        buildDesktop()
+    }
+
+    private fun buildDesktop() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            setBackgroundColor(0xFF111827.toInt())
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(14))
+        }
+        header.addView(TextView(this).apply {
+            text = "PhoneBridge Desktop"
+            textSize = 24f
+            setTextColor(0xFFFFFFFF.toInt())
+        })
+        status = TextView(this).apply {
+            textSize = 12f
+            setTextColor(0xFFCBD5E1.toInt())
+            text = if (desktopDisplayId == 0) {
+                "当前不在外接显示器上运行，请从屏幕工作模式中选择外接屏。"
+            } else {
+                "外接显示器 ID $desktopDisplayId · DeX 风格桌面（非三星原生 DeX）"
+            }
+        }
+        header.addView(status)
+        root.addView(header)
+
+        appContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            addView(appContainer)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val taskbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        addTaskbarButton(taskbar, "桌面") { populateApps() }
+        addTaskbarButton(taskbar, "设置") { launchOnDesktop(Intent(Settings.ACTION_SETTINGS)) }
+        addTaskbarButton(taskbar, "PhoneBridge") {
+            launchOnDesktop(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_MODULE, 2))
+        }
+        addTaskbarButton(taskbar, "返回手机") { finish() }
+        root.addView(taskbar, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+        populateApps()
+    }
+
+    private fun populateApps() {
+        appContainer.removeAllViews()
+        if (desktopDisplayId == 0) return
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcherIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            .distinctBy { it.activityInfo.packageName }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        if (apps.isEmpty()) {
+            appContainer.addView(TextView(this).apply {
+                text = "系统没有向 PhoneBridge 开放可列出的启动器应用。"
+                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 16f
+            })
+            return
+        }
+        apps.chunked(5).forEach { rowApps ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            rowApps.forEach { app ->
+                row.addView(createAppButton(app), LinearLayout.LayoutParams(0, dp(116), 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            repeat(5 - rowApps.size) {
+                row.addView(TextView(this), LinearLayout.LayoutParams(0, dp(116), 1f))
+            }
+            appContainer.addView(row)
+        }
+    }
+
+    private fun createAppButton(info: ResolveInfo): Button = Button(this).apply {
+        text = info.loadLabel(packageManager)
+        isAllCaps = false
+        gravity = Gravity.CENTER
+        textSize = 12f
+        compoundDrawablePadding = dp(6)
+        setCompoundDrawablesWithIntrinsicBounds(null, info.loadIcon(packageManager), null, null)
+        setOnClickListener { launchPackage(info.activityInfo.packageName) }
+    }
+
+    private fun addTaskbarButton(parent: LinearLayout, label: String, action: () -> Unit) {
+        parent.addView(Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 11f
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            setMargins(dp(3), 0, dp(3), 0)
+        })
+    }
+
+    private fun launchPackage(packageName: String) {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch == null) {
+            status.text = "无法启动应用：$packageName"
+            return
+        }
+        launchOnDesktop(launch)
+    }
+
+    private fun launchOnDesktop(intent: Intent) {
+        if (desktopDisplayId == 0) {
+            status.text = "桌面没有运行在外接显示器上。"
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(desktopDisplayId).toBundle())
+        } catch (error: Exception) {
+            status.text = "系统拒绝在外接屏启动此应用：${error.localizedMessage ?: "设备多窗口策略限制"}"
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}
