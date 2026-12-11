@@ -29,7 +29,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         if (!enabled.startsWith("exit=0")) return "外屏启用失败：" + enabled;
         try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId), "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
-        return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
+        if (!launched.startsWith("exit=0")) return "外屏镜像窗口启动失败：" + launched;
+        return "已请求在外屏启动系统画面镜像窗口。\\n" + launched;
     }
 
     /**
@@ -292,10 +293,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                                             ? confirmed.substring(confirmed.indexOf("\n") + 1).trim() : confirmed.trim();
                                     if (stateId.equals(confirmedId) && lastCoverDisplayId > 0
                                             && keepDualMode && stateId.equals(keepDualStateId)) {
-                                        run("/system/bin/am", "start", "--display",
+                                        String reopened = run("/system/bin/am", "start", "--display",
                                                 Integer.toString(lastCoverDisplayId), "-a",
                                                 "com.phonebridge.android.action.SHOW_COVER_MIRROR",
                                                 "-n", COMPONENT);
+                                        if (!reopened.startsWith("exit=0")) {
+                                            Log.w(TAG, "Unable to reopen cover mirror host: " + reopened);
+                                        }
                                     }
                                 }
                             }
