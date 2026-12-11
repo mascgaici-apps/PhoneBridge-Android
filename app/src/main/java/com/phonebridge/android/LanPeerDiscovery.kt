@@ -85,14 +85,17 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
 
         override fun onDiscoveryStopped(serviceType: String) {
             running.set(false)
+            shutdownProbeWorkers()
         }
 
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
             running.set(false)
+            shutdownProbeWorkers()
         }
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
             running.set(false)
+            shutdownProbeWorkers()
         }
     }
 
@@ -119,8 +122,13 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
             manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
         } catch (e: Exception) {
             running.set(false)
+            shutdownProbeWorkers()
             throw e
         }
+    }
+
+    private fun shutdownProbeWorkers() {
+        ioExecutor.shutdownNow()
     }
 
     fun stop() {
@@ -135,6 +143,6 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
         if (wasNotEmpty) onUpdate(emptyList())
         // This discovery instance is replaced when the user starts a new scan.
         // Shut down probe workers so repeated scans do not leak background threads.
-        ioExecutor.shutdownNow()
+        shutdownProbeWorkers()
     }
 }
