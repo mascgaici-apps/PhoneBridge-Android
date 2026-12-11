@@ -28,7 +28,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
         java.util.concurrent.ArrayBlockingQueue(128),
         { runnable -> Thread(runnable, "PhoneBridge-video-decoder").apply { isDaemon = true } },
-        java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
+        java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
     )
     private var configured = false
     private var touchDownX = 0f
@@ -106,16 +106,39 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         try {
             worker.execute(task)
         } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // Activity is shutting down; late network packets are intentionally discarded.
+            // Preserve already queued packets; a dropped frame fragment is resynchronized
+            // when the next frame's chunk zero arrives.
         }
     }
 
+    private fun enqueueCriticalWorker(task: () -> Unit) {
+        try {
+            worker.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Codec configuration, stop, and teardown must not be discarded behind video.
+            // Evict queued packets so the control operation can run after the current task.
+            worker.queue.clear()
+            try {
+                worker.execute(task)
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // The executor is shutting down; no further work can be accepted.
+            }
+        }
+    }
+
+    private fun enqueueVideoPacket(packet: JSONObject) {
+        val critical = packet.optString("type") == "VIDEO_CONFIG" ||
+            packet.optString("type") == "VIDEO_STOP"
+        if (critical) enqueueCriticalWorker { handlePacket(packet) }
+        else enqueueWorker { handlePacket(packet) }
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
-        PeerSessionRegistry.onIncomingVideoPacket = { packet -> enqueueWorker { handlePacket(packet) } }
-        enqueueWorker {
+        PeerSessionRegistry.onIncomingVideoPacket = { packet -> enqueueVideoPacket(packet) }
+        enqueueCriticalWorker {
             if (holder.surface.isValid) decoder = H264ScreenDecoder(holder.surface)
         }
-        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueWorker { handlePacket(config) } }
+        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueCriticalWorker { handlePacket(config) } }
         status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
     }
 
@@ -216,7 +239,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         PeerSessionRegistry.onIncomingVideoPacket = null
-        enqueueWorker {
+        enqueueCriticalWorker {
             configured = false
             decoder?.close()
             decoder = null
@@ -227,7 +250,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         PeerSessionRegistry.onIncomingVideoPacket = null
         // Serialize decoder teardown after any already-accepted packet work.
-        enqueueWorker {
+        enqueueCriticalWorker {
             configured = false
             decoder?.close()
             decoder = null
