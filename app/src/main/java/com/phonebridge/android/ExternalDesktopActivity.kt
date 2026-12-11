@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
@@ -24,7 +25,10 @@ class ExternalDesktopActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        desktopDisplayId = display?.displayId ?: 0
+        desktopDisplayId = if (Build.VERSION.SDK_INT >= 30) display?.displayId ?: 0 else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.displayId
+        }
         buildDesktop()
     }
 
@@ -71,7 +75,7 @@ class ExternalDesktopActivity : Activity() {
         addTaskbarButton(taskbar, "PhoneBridge") {
             launchOnDesktop(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_MODULE, 2))
         }
-        addTaskbarButton(taskbar, "返回手机") { finish() }
+        addTaskbarButton(taskbar, "关闭桌面") { finish() }
         root.addView(taskbar, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         populateApps()
