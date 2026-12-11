@@ -8,7 +8,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -27,7 +30,12 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
         .getSystemService(Context.NSD_SERVICE) as NsdManager
     private val running = AtomicBoolean(false)
     private val peers = linkedMapOf<String, Peer>()
-    private val ioExecutor = Executors.newCachedThreadPool()
+    // Bound concurrent banner probes and queued NSD resolutions; discovery is untrusted LAN input.
+    private val ioExecutor = ThreadPoolExecutor(
+        2, 4, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(32),
+        { runnable -> Thread(runnable, "PhoneBridge-peer-discovery").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy()
+    )
 
     private val discoveryListener = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
@@ -50,13 +58,17 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
                     if (!running.get()) return
 
                     // A service is listed only if it speaks our expected protocol.
-                    ioExecutor.execute {
-                        if (!verifyPeer(hostAddress, port) || !running.get()) return@execute
-                        synchronized(peers) {
-                            if (!running.get()) return@synchronized
-                            peers[name] = Peer(name, hostAddress, port)
-                            onUpdate(peers.values.toList())
+                    try {
+                        ioExecutor.execute {
+                            if (!verifyPeer(hostAddress, port) || !running.get()) return@execute
+                            synchronized(peers) {
+                                if (!running.get()) return@synchronized
+                                peers[name] = Peer(name, hostAddress, port)
+                                onUpdate(peers.values.toList())
+                            }
                         }
+                    } catch (_: RejectedExecutionException) {
+                        // Ignore excess or late NSD resolutions; the bounded queue protects the app.
                     }
                 }
             })
@@ -121,5 +133,8 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
             hadPeers
         }
         if (wasNotEmpty) onUpdate(emptyList())
+        // This discovery instance is replaced when the user starts a new scan.
+        // Shut down probe workers so repeated scans do not leak background threads.
+        ioExecutor.shutdownNow()
     }
 }
