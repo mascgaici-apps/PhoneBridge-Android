@@ -362,7 +362,7 @@ class MainActivity : Activity() {
         addBackButton()
         root.addView(text(if (mode == "单外屏工作") "外接屏单屏桌面" else "双屏工作 / 外接屏桌面", 22f, true))
         root.addView(text(
-            "选择系统当前识别到的外接显示器，在该屏启动 PhoneBridge 桌面启动器。桌面提供应用列表和底部任务栏，可把兼容的应用启动到外接屏。此功能是 DeX 风格桌面入口，不是三星原生 DeX；应用窗口形态仍由 One UI / Android 的多窗口策略决定。",
+            "选择系统当前识别到的外接显示器，在该屏启动 PhoneBridge 桌面启动器。桌面提供应用列表和底部任务栏，可把兼容的应用启动到外接屏。此功能是 DeX 风格桌面入口，不是三星原生 DeX；应用窗口形态仍由 One UI / Android 的多窗口策略决定。“单外屏工作”目前只把桌面和新启动应用放到外接屏，不会强制关闭 Android 主显示器。",
             14f, false
         ).apply { setPadding(0, dp(10), 0, dp(12)) })
 
@@ -382,7 +382,7 @@ class MainActivity : Activity() {
                     text = "${display.name}  ·  ${metrics.widthPixels} × ${metrics.heightPixels}"
                     isAllCaps = false
                     setOnClickListener {
-                        val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java)
+                        val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {
                             val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
                             startActivity(intent, options.toBundle())
