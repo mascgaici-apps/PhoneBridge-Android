@@ -31,6 +31,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var touchDownAt = 0L
     private var touchGestureInvalid = false
     private var pendingFrameId = -1L
+    private var lastCompletedFrameId = -1L
     private var pendingChunkCount = 0
     private var receivedChunks = 0
     private var pendingPts = 0L
@@ -113,6 +114,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                     videoHeight = packet.getInt("height")
                     decoder?.configure(videoWidth, videoHeight, csd0, csd1)
                     configured = true
+                    clearPendingFrame()
+                    lastCompletedFrameId = -1L
                     runOnUiThread {
                         fitVideoSurface()
                         status.text = "已连接视频流：${videoWidth} × ${videoHeight}"
@@ -123,8 +126,12 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                     val frameId = packet.optLong("frameId", -1L)
                     val index = packet.optInt("chunkIndex", -1)
                     val count = packet.optInt("chunkCount", 0)
-                    if (frameId < 0 || count !in 1..64 || index !in 0 until count) return
-                    if (frameId != pendingFrameId || index == 0) {
+                    // Ordered TCP transport: only chunk zero may open a frame.
+                    // Late fragments must never replace the frame being assembled.
+                    if (frameId < 0 || frameId <= lastCompletedFrameId ||
+                        count !in 1..MAX_FRAME_PARTS || index !in 0 until count) return
+                    if (index == 0) {
+                        if (frameId <= pendingFrameId) return
                         pendingFrameId = frameId
                         pendingChunkCount = count
                         receivedChunks = 0
@@ -132,25 +139,27 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                         pendingFlags = packet.optInt("flags")
                         pendingFrame = ByteArrayOutputStream()
                     }
-                    if (frameId != pendingFrameId || count != pendingChunkCount || index != receivedChunks) return
+                    if (frameId != pendingFrameId || count != pendingChunkCount ||
+                        index != receivedChunks || packet.optLong("pts") != pendingPts ||
+                        packet.optInt("flags") != pendingFlags) return
                     val part = Base64.decode(packet.getString("data"), Base64.NO_WRAP)
-                    if (pendingFrame.size() + part.size > MAX_FRAME_BYTES) {
-                        pendingFrame.reset()
-                        receivedChunks = 0
+                    if (part.isEmpty() || part.size > MAX_FRAME_PART_BYTES ||
+                        pendingFrame.size() + part.size > MAX_FRAME_BYTES) {
+                        clearPendingFrame()
                         return
                     }
                     pendingFrame.write(part)
                     receivedChunks++
                     if (receivedChunks == pendingChunkCount) {
                         decoder?.queueAccessUnit(pendingFrame.toByteArray(), pendingPts, pendingFlags)
-                        pendingFrame.reset()
-                        receivedChunks = 0
+                        lastCompletedFrameId = pendingFrameId
+                        clearPendingFrame()
                     }
                 }
                 "VIDEO_STOP" -> {
                     configured = false
-                    pendingFrame.reset()
-                    receivedChunks = 0
+                    clearPendingFrame()
+                    lastCompletedFrameId = -1L
                     decoder?.close()
                     runOnUiThread { status.text = "对端已停止屏幕共享。" }
                 }
@@ -158,6 +167,15 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         } catch (error: Exception) {
             runOnUiThread { status.text = "视频解码错误：${error.localizedMessage ?: "未知错误"}" }
         }
+    }
+
+    private fun clearPendingFrame() {
+        pendingFrame.reset()
+        pendingFrameId = -1L
+        pendingChunkCount = 0
+        receivedChunks = 0
+        pendingPts = 0L
+        pendingFlags = 0
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -197,5 +215,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
 
     companion object {
         private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
+        private const val MAX_FRAME_PART_BYTES = 400_000
+        private const val MAX_FRAME_PARTS = (MAX_FRAME_BYTES + MAX_FRAME_PART_BYTES - 1) / MAX_FRAME_PART_BYTES
     }
 }
