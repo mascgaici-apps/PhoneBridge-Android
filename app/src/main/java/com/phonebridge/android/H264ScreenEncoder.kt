@@ -23,6 +23,7 @@ class H264ScreenEncoder(
     lateinit var inputSurface: Surface
         private set
 
+    @Synchronized
     fun start() {
         check(!running.get()) { "Encoder already started" }
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -86,6 +87,7 @@ class H264ScreenEncoder(
         }
     }
 
+    @Synchronized
     override fun close() {
         running.set(false)
         releaseInputSurface()
