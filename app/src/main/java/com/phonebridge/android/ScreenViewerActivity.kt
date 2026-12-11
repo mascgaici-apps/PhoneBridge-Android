@@ -114,14 +114,20 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private fun enqueueCriticalWorker(task: () -> Unit) {
         try {
             worker.execute(task)
+            return
         } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // Codec configuration, stop, and teardown must not be discarded behind video.
-            // Evict queued packets so the control operation can run after the current task.
-            worker.queue.clear()
+            // Fall through and wait for bounded queue capacity without evicting codec setup
+            // or earlier ordered work.
+        }
+        while (!worker.isShutdown) {
             try {
-                worker.execute(task)
-            } catch (_: java.util.concurrent.RejectedExecutionException) {
-                // The executor is shutting down; no further work can be accepted.
+                if (worker.queue.offer(task, 100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    if (worker.isShutdown) worker.remove(task)
+                    return
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
             }
         }
     }
