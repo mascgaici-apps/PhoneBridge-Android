@@ -75,7 +75,7 @@ class SecurePeerSession(
                         return
                     }
                     else -> {
-                        PeerSessionRegistry.dispatch(packet)
+                        PeerSessionRegistry.dispatch(this, packet)
                         RemoteControlAccessibilityService.handle(packet)
                         onMessage(packet)
                     }

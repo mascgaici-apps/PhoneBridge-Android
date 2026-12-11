@@ -58,12 +58,18 @@ object PeerSessionRegistry {
         if (packet.optString("type") == "VIDEO_STOP") videoConfig = null
         sessions.toList().forEach { it.send(packet) }
     }
-    fun dispatch(packet: JSONObject) {
-        when (packet.optString("type")) {
-            "VIDEO_CONFIG" -> incomingVideoConfig = JSONObject(packet.toString())
-            "VIDEO_STOP" -> incomingVideoConfig = null
+    fun dispatch(session: SecurePeerSession, packet: JSONObject) {
+        val handler = synchronized(this) {
+            // A reader may have decoded a packet just as close() removed its session.
+            // Do not let that late packet repopulate the cache after disconnect cleanup.
+            if (!sessions.contains(session)) return
+            when (packet.optString("type")) {
+                "VIDEO_CONFIG" -> incomingVideoConfig = JSONObject(packet.toString())
+                "VIDEO_STOP" -> incomingVideoConfig = null
+            }
+            if (packet.optString("type").startsWith("VIDEO_")) incomingVideoHandler else null
         }
-        if (packet.optString("type").startsWith("VIDEO_")) incomingVideoHandler?.invoke(packet)
+        handler?.invoke(packet)
     }
     fun activeSessionCount(): Int = sessions.size
 }
