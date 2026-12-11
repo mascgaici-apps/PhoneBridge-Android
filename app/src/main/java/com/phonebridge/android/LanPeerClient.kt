@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LanPeerClient {
     @Volatile private var socket: Socket? = null
-    @Volatile private var sessionKey: ByteArray? = null
+    @Volatile private var channel: SecureSocketChannel? = null
     private val connecting = AtomicBoolean(false)
 
     fun connect(
@@ -32,10 +32,11 @@ class LanPeerClient {
                 } else {
                     candidate.soTimeout = 0
                     socket?.close()
-                    sessionKey?.fill(0)
+                    channel?.close()
                     socket = candidate
-                    sessionKey = key
-                    onResult("加密身份验证成功。当前已建立配对会话，画面流和远程触控消息尚未接入。")
+                    channel = SecureSocketChannel(candidate, key, isServer = false)
+                    key.fill(0)
+                    onResult("加密身份验证成功，AES-GCM 会话已建立。画面流和远程触控消息尚未接入。")
                 }
             } catch (e: Exception) {
                 runCatching { candidate?.close() }
@@ -46,10 +47,16 @@ class LanPeerClient {
         }, "PhoneBridge-pair-client").start()
     }
 
+    fun sendEncryptedMessage(message: ByteArray) {
+        channel?.sendMessage(message) ?: error("尚未建立配对会话")
+    }
+
+    fun readEncryptedMessage(): ByteArray =
+        channel?.readMessage() ?: error("尚未建立配对会话")
+
     fun close() {
-        runCatching { socket?.close() }
+        runCatching { channel?.close() }
+        channel = null
         socket = null
-        sessionKey?.fill(0)
-        sessionKey = null
     }
 }
