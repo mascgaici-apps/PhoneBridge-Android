@@ -19,6 +19,7 @@ import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -48,6 +49,8 @@ public final class CoverMirrorActivity extends Activity {
     private boolean isCoverHost;
     private boolean surfaceReady;
     private float downX, downY;
+    private float maxTouchDistance;
+    private int touchSlop;
     private long downAt;
     private boolean multiTouch;
     private int sourceWidth, sourceHeight, sourceRotation = Surface.ROTATION_0;
@@ -90,6 +93,7 @@ public final class CoverMirrorActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
         hostDisplayId = displayId;
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
+        touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         if (isCoverHost) buildMirrorUi();
         else buildLauncherUi();
         Shizuku.addBinderReceivedListenerSticky(binderListener);
@@ -238,11 +242,20 @@ public final class CoverMirrorActivity extends Activity {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis();
+            maxTouchDistance = 0f;
             multiTouch = false;
             downInsideImage = mapToSource(downX, downY) != null;
             return true;
         }
-        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN || event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            for (int i = 0; i < event.getPointerCount(); i++) {
+                maxTouchDistance = Math.max(maxTouchDistance,
+                        (float) Math.hypot(event.getX(i) - downX, event.getY(i) - downY));
+            }
+            return true;
+        }
+        if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) { multiTouch = true; return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; downInsideImage = false; return true; }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
             if (!downInsideImage) return true;
             if (multiTouch) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
@@ -252,15 +265,15 @@ public final class CoverMirrorActivity extends Activity {
             if (to == null) to = mapToSource(Math.max(0, Math.min(surface.getWidth() - 1, event.getX())), Math.max(0, Math.min(surface.getHeight() - 1, event.getY())));
             if (to == null) return true;
             long elapsed = System.currentTimeMillis() - downAt;
-            double distance = Math.hypot(event.getX() - downX, event.getY() - downY);
+            double distance = Math.max(maxTouchDistance, Math.hypot(event.getX() - downX, event.getY() - downY));
             final int targetX = Math.round(to[0]);
             final int targetY = Math.round(to[1]);
             final int startX = Math.round(from[0]);
             final int startY = Math.round(from[1]);
             final int duration = (int) Math.max(1L, Math.min(2000L, elapsed));
-            if (distance < 12 && elapsed >= 500) {
+            if (distance <= touchSlop && elapsed >= 500) {
                 enqueueInput("长按转发失败：", service -> service.longPress(targetX, targetY, duration));
-            } else if (distance < 12) {
+            } else if (distance <= touchSlop) {
                 enqueueInput("点击转发失败：", service -> service.tap(targetX, targetY));
             } else {
                 enqueueInput("滑动转发失败：", service -> service.swipe(startX, startY, targetX, targetY, duration));
