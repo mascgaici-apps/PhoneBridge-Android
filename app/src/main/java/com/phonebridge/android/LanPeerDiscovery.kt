@@ -23,9 +23,7 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
     private val peers = linkedMapOf<String, Peer>()
 
     private val discoveryListener = object : NsdManager.DiscoveryListener {
-        override fun onDiscoveryStarted(serviceType: String) {
-            running.set(true)
-        }
+        override fun onDiscoveryStarted(serviceType: String) = Unit
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
             if (!serviceInfo.serviceType.trimEnd('.').endsWith("_tcp")) return
@@ -68,16 +66,21 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
     }
 
     fun start() {
-        if (running.get()) return
+        if (!running.compareAndSet(false, true)) return
         synchronized(peers) {
             peers.clear()
             onUpdate(emptyList())
         }
-        manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        try {
+            manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discoveryListener)
+        } catch (e: Exception) {
+            running.set(false)
+            throw e
+        }
     }
 
     fun stop() {
-        if (running.get()) {
+        if (running.compareAndSet(true, false)) {
             runCatching { manager.stopServiceDiscovery(discoveryListener) }
         }
     }
