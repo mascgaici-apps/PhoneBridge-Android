@@ -26,7 +26,7 @@ class LanPeerClient {
     ) {
         if (!connecting.compareAndSet(false, true)) return
         val attemptGeneration = connectionGeneration.incrementAndGet()
-        Thread({
+        val worker = Thread({
             var candidate: Socket? = null
             try {
                 candidate = Socket()
@@ -98,7 +98,17 @@ class LanPeerClient {
                 if (pendingSocket === candidate) pendingSocket = null
                 connecting.set(false)
             }
-        }, "PhoneBridge-pair-client").start()
+        }, "PhoneBridge-pair-client")
+        try {
+            worker.start()
+        } catch (failure: Throwable) {
+            // Thread creation can fail before the worker's finally block exists.
+            // Release the connection gate here so the user can retry pairing.
+            pendingSocket?.let { runCatching { it.close() } }
+            pendingSocket = null
+            connecting.set(false)
+            onResult("无法启动配对线程：" + (failure.localizedMessage ?: "系统资源暂不可用"))
+        }
     }
 
     fun sendSessionMessage(message: JSONObject) {
