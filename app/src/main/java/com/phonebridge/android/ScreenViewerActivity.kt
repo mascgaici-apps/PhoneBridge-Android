@@ -39,6 +39,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {
         decoder = H264ScreenDecoder(holder.surface)
         PeerSessionRegistry.onIncomingVideoPacket = { packet -> worker.execute { handlePacket(packet) } }
+        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> worker.execute { handlePacket(config) } }
         status.text = "接收窗口已就绪；等待视频流配置…"
     }
 
