@@ -96,3 +96,12 @@ The current branch contains the Android project baseline, exactly three feature 
 - [x] Add explicit one-way plain-text clipboard transfer with Android clipboard-policy compliance (no automatic or bidirectional clipboard monitoring).
 - [ ] Complete guided permission recovery, secure pairing, and end-to-end diagnostics.
 - [ ] Validate supported workflows on real devices and deliver a test APK only after a successful build.
+
+
+## Latest peer-connection hardening
+
+- The host now processes incoming pairing handshakes through a bounded executor (two active workers and an eight-socket queue); excess LAN connection attempts are rejected instead of spawning an unbounded thread per socket. Accepted sockets are closed during host shutdown.
+- The client now uses a connection-generation guard so a late handshake cannot replace a session after the user has disconnected or a newer attempt has taken ownership. A closed active session clears the matching client references without disturbing a replacement session.
+- Disconnect now closes an in-flight handshake socket as well as the active session, so cancellation does not wait for the pairing socket timeout.
+- Commits: `6e7054e` (bounded host handshakes and reconnect race guard), `317bdb9` (cancel pending client handshakes).
+- Reconnection remains constrained by the host's five-minute pairing-code lifetime and five actual pairing-attempt limit; LAN discovery probes do not consume those attempts.
