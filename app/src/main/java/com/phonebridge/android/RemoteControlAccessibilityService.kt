@@ -85,8 +85,8 @@ class RemoteControlAccessibilityService : AccessibilityService() {
      * so the receiver keeps the straight-line fallback above.
      */
     private fun normalizedSampledPath(points: org.json.JSONArray?, maxX: Float, maxY: Float): Path? {
-        if (points == null || points.length() !in 2..32) return null
-        val coordinates = ArrayList<Pair<Float, Float>>(points.length())
+        if (points == null || points.length() !in 1..32) return null
+        val coordinates = ArrayList<Pair<Float, Float>>(points.length() + 1)
         for (index in 0 until points.length()) {
             val point = points.optJSONObject(index) ?: return null
             val rawX = point.optDouble("x", Double.NaN).toFloat()
@@ -96,9 +96,10 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         }
         val first = coordinates.first()
         val last = coordinates.last()
-        if (first == last && coordinates.size == 2) {
+        if (first == last) {
             val nudgeX = if (last.first < maxX) last.first + 1f else (last.first - 1f).coerceAtLeast(0f)
-            coordinates[1] = nudgeX to last.second
+            if (coordinates.size == 1) coordinates += nudgeX to last.second
+            else coordinates[coordinates.lastIndex] = nudgeX to last.second
         }
         return Path().apply {
             moveTo(coordinates[0].first, coordinates[0].second)
