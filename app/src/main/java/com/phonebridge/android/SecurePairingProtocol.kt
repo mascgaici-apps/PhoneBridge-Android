@@ -53,24 +53,28 @@ object SecurePairingProtocol {
         val hostNonce = ByteArray(32).also(random::nextBytes)
         val transcript = transcript(clientPublic, hostPublic, clientNonce, hostNonce)
         val token = decodeCode(pairingCode) ?: return null
-        val hostProof = hmac(token, "host".toByteArray() + transcript)
+        try {
+            val hostProof = hmac(token, "host".toByteArray() + transcript)
 
-        writeSized(output, hostPublic)
-        output.write(hostNonce)
-        output.write(hostProof)
-        output.flush()
-
-        val clientProof = ByteArray(32)
-        if (!readFully(input, clientProof)) return null
-        if (!MessageDigest.isEqual(clientProof, hmac(token, "client".toByteArray() + transcript))) {
-            output.write(0)
+            writeSized(output, hostPublic)
+            output.write(hostNonce)
+            output.write(hostProof)
             output.flush()
-            return null
+
+            val clientProof = ByteArray(32)
+            if (!readFully(input, clientProof)) return null
+            if (!MessageDigest.isEqual(clientProof, hmac(token, "client".toByteArray() + transcript))) {
+                output.write(0)
+                output.flush()
+                return null
+            }
+            val key = deriveSessionKey(hostKeys, clientPublic, transcript, token)
+            output.write(1)
+            output.flush()
+            return key
+        } finally {
+            token.fill(0)
         }
-        val key = deriveSessionKey(hostKeys, clientPublic, transcript, token)
-        output.write(1)
-        output.flush()
-        return key
     }
 
     fun authenticateClient(socket: Socket, pairingCode: String): ByteArray? {
@@ -80,26 +84,30 @@ object SecurePairingProtocol {
         if (readUtfLine(input) != BANNER) return null
 
         val token = decodeCode(pairingCode) ?: return null
-        val clientKeys = newEcKeyPair()
-        val clientPublic = clientKeys.public.encoded
-        val clientNonce = ByteArray(32).also(random::nextBytes)
-        writeLine(output, "PHONEBRIDGE_PAIR/1")
-        writeSized(output, clientPublic)
-        output.write(clientNonce)
-        output.flush()
+        try {
+            val clientKeys = newEcKeyPair()
+            val clientPublic = clientKeys.public.encoded
+            val clientNonce = ByteArray(32).also(random::nextBytes)
+            writeLine(output, "PHONEBRIDGE_PAIR/1")
+            writeSized(output, clientPublic)
+            output.write(clientNonce)
+            output.flush()
 
-        val hostPublic = readSized(input) ?: return null
-        val hostNonce = ByteArray(32)
-        val hostProof = ByteArray(32)
-        if (!readFully(input, hostNonce) || !readFully(input, hostProof)) return null
-        val transcript = transcript(clientPublic, hostPublic, clientNonce, hostNonce)
-        if (!MessageDigest.isEqual(hostProof, hmac(token, "host".toByteArray() + transcript))) return null
+            val hostPublic = readSized(input) ?: return null
+            val hostNonce = ByteArray(32)
+            val hostProof = ByteArray(32)
+            if (!readFully(input, hostNonce) || !readFully(input, hostProof)) return null
+            val transcript = transcript(clientPublic, hostPublic, clientNonce, hostNonce)
+            if (!MessageDigest.isEqual(hostProof, hmac(token, "host".toByteArray() + transcript))) return null
 
-        val clientProof = hmac(token, "client".toByteArray() + transcript)
-        output.write(clientProof)
-        output.flush()
-        if (input.read() != 1) return null
-        return deriveSessionKey(clientKeys, hostPublic, transcript, token)
+            val clientProof = hmac(token, "client".toByteArray() + transcript)
+            output.write(clientProof)
+            output.flush()
+            if (input.read() != 1) return null
+            return deriveSessionKey(clientKeys, hostPublic, transcript, token)
+        } finally {
+            token.fill(0)
+        }
     }
 
     private fun newEcKeyPair() = KeyPairGenerator.getInstance("EC").run {
@@ -121,7 +129,13 @@ object SecurePairingProtocol {
         val shared = agreement.generateSecret()
         val salt = MessageDigest.getInstance("SHA-256").digest(transcript + token)
         val prk = hmac(salt, shared)
-        return hmac(prk, "PhoneBridge session key v1".toByteArray() + byteArrayOf(1))
+        return try {
+            hmac(prk, "PhoneBridge session key v1".toByteArray() + byteArrayOf(1))
+        } finally {
+            shared.fill(0)
+            salt.fill(0)
+            prk.fill(0)
+        }
     }
 
     private fun transcript(cp: ByteArray, hp: ByteArray, cn: ByteArray, hn: ByteArray) =
