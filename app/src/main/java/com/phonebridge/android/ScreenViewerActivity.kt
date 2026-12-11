@@ -271,10 +271,27 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
             if (holder.surface.isValid && !destroyed.get()) decoder = H264ScreenDecoder(holder.surface)
         }
         val generation = surfaceGeneration.incrementAndGet()
-        incomingVideoHandlerToken = PeerSessionRegistry.registerIncomingVideoPacketHandler { packet ->
-            if (!destroyed.get() && surfaceGeneration.get() == generation) enqueueVideoPacket(packet)
+        val pendingGate = Any()
+        val pendingPackets = ArrayList<JSONObject>()
+        var registrationReady = false
+        val registration = PeerSessionRegistry.registerIncomingVideoPacketHandlerWithLatestConfig { packet ->
+            if (!destroyed.get() && surfaceGeneration.get() == generation) {
+                synchronized(pendingGate) {
+                    if (registrationReady) enqueueVideoPacket(packet)
+                    else pendingPackets.add(JSONObject(packet.toString()))
+                }
+            }
         }
-        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueCriticalWorker { handlePacket(config) } }
+        incomingVideoHandlerToken = registration.first
+        // Queue the snapshot before packets that arrived while registration was
+        // being installed. This prevents a stale cached config from following a
+        // newer live config and resetting the decoder mid-stream.
+        registration.second?.let { config -> enqueueCriticalWorker { handlePacket(config) } }
+        synchronized(pendingGate) {
+            pendingPackets.forEach(::enqueueVideoPacket)
+            pendingPackets.clear()
+            registrationReady = true
+        }
         status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
     }
 
