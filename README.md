@@ -8,8 +8,11 @@ For a Z Flip with its inner panel removed, the fixed-folded profile can ask Sams
 device-state service for the supported concurrent state (prefer
 `CONCURRENT_INNER_DEFAULT`, with a name-based fallback). The state identifier is read
 from `cmd device_state print-states` at runtime; no model-specific numeric ID is assumed.
-PhoneBridge then starts its existing main-display mirror on the Flex Window. The cover
-mirror UI includes a recovery action that clears both runtime and base-state overrides.
+PhoneBridge then starts its existing main-display mirror on the Flex Window. A shell-side
+keep-alive checks the wake/unlock state and reapplies the concurrent state after Samsung
+cancels it on screen-off; it avoids fighting the Samsung camera's own cover preview. When the
+state is restored it reopens the cover mirror host. The cover mirror UI includes a recovery
+action that stops keep-alive and clears both runtime and base-state overrides.
 A device restart also clears these volatile overrides.
 
 This is an experimental vendor/system path, not a guarantee that every One UI build exposes
