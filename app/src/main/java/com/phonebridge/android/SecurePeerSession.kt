@@ -13,7 +13,8 @@ class SecurePeerSession(
     private val channel: SecureSocketChannel,
     private val localRole: String,
     private val onStatus: (String) -> Unit = {},
-    private val onMessage: (JSONObject) -> Unit = {}
+    private val onMessage: (JSONObject) -> Unit = {},
+    private val onClosed: () -> Unit = {}
 ) : AutoCloseable {
     private val running = AtomicBoolean(false)
     private val lastPongAt = AtomicLong(SystemClock.elapsedRealtime())
@@ -84,6 +85,7 @@ class SecurePeerSession(
         if (!running.compareAndSet(true, false)) return
         scheduler.shutdownNow()
         runCatching { channel.close() }
+        onClosed()
     }
 
     companion object {
