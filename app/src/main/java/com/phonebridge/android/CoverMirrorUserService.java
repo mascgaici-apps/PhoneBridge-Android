@@ -44,26 +44,32 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 Class<?> iwms = Class.forName("android.view.IWindowManager");
                 Method mirrorDisplay = iwms.getMethod("mirrorDisplay", int.class, sc);
                 boolean created = (Boolean) mirrorDisplay.invoke(wms, 0, mirror);
-                if (!created) return "系统拒绝创建主屏镜像层";
+                if (!created) {
+                    sc.getMethod("release").invoke(mirror);
+                    return "系统拒绝创建主屏镜像层";
+                }
                 activeMirror = mirror;
                 Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
                 Object tx = txClass.getDeclaredConstructor().newInstance();
-                Method reparent = txClass.getMethod("reparent", sc, sc);
-                Method setLayer = txClass.getMethod("setLayer", sc, int.class);
-                Method setScale = txClass.getMethod("setScale", sc, float.class, float.class);
-                Method setPosition = txClass.getMethod("setPosition", sc, float.class, float.class);
-                Method show = txClass.getMethod("show", sc);
-                Method apply = txClass.getMethod("apply");
-                float scale = Math.min(hostWidth / (float) sourceWidth, hostHeight / (float) sourceHeight);
-                float x = (hostWidth - sourceWidth * scale) / 2f;
-                float y = (hostHeight - sourceHeight * scale) / 2f;
-                reparent.invoke(tx, mirror, host);
-                setLayer.invoke(tx, mirror, Integer.MAX_VALUE);
-                setScale.invoke(tx, mirror, scale, scale);
-                setPosition.invoke(tx, mirror, x, y);
-                show.invoke(tx, mirror);
-                apply.invoke(tx);
-                closeTransaction(txClass, tx);
+                try {
+                    Method reparent = txClass.getMethod("reparent", sc, sc);
+                    Method setLayer = txClass.getMethod("setLayer", sc, int.class);
+                    Method setScale = txClass.getMethod("setScale", sc, float.class, float.class);
+                    Method setPosition = txClass.getMethod("setPosition", sc, float.class, float.class);
+                    Method show = txClass.getMethod("show", sc);
+                    Method apply = txClass.getMethod("apply");
+                    float scale = Math.min(hostWidth / (float) sourceWidth, hostHeight / (float) sourceHeight);
+                    float x = (hostWidth - sourceWidth * scale) / 2f;
+                    float y = (hostHeight - sourceHeight * scale) / 2f;
+                    reparent.invoke(tx, mirror, host);
+                    setLayer.invoke(tx, mirror, Integer.MAX_VALUE);
+                    setScale.invoke(tx, mirror, scale, scale);
+                    setPosition.invoke(tx, mirror, x, y);
+                    show.invoke(tx, mirror);
+                    apply.invoke(tx);
+                } finally {
+                    closeTransaction(txClass, tx);
+                }
                 return "系统画面镜像已附着；原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
@@ -83,9 +89,12 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             Class<?> sc = Class.forName("android.view.SurfaceControl");
             Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
             Object tx = txClass.getDeclaredConstructor().newInstance();
-            txClass.getMethod("remove", sc).invoke(tx, mirror);
-            txClass.getMethod("apply").invoke(tx);
-            closeTransaction(txClass, tx);
+            try {
+                txClass.getMethod("remove", sc).invoke(tx, mirror);
+                txClass.getMethod("apply").invoke(tx);
+            } finally {
+                closeTransaction(txClass, tx);
+            }
             sc.getMethod("release").invoke(mirror);
             return "镜像已停止";
         } catch (Throwable error) {
