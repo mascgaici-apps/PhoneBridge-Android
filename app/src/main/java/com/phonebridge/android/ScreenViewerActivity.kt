@@ -163,6 +163,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
             )
             val fittedWidth = (videoWidth * scale).toInt().coerceAtLeast(1)
             val fittedHeight = (videoHeight * scale).toInt().coerceAtLeast(1)
+            val current = surfaceView.layoutParams as? FrameLayout.LayoutParams
+            if (current?.width == fittedWidth && current.height == fittedHeight && current.gravity == Gravity.CENTER) return@post
             surfaceView.layoutParams = FrameLayout.LayoutParams(fittedWidth, fittedHeight, Gravity.CENTER)
         }
     }
