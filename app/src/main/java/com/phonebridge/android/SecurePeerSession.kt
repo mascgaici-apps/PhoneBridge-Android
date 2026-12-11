@@ -25,7 +25,7 @@ class SecurePeerSession(
         PeerSessionRegistry.add(this)
         send(JSONObject().put("type", "CAPABILITIES").put("protocol", PROTOCOL_VERSION)
             .put("role", localRole).put("screenCapture", "USER_CONSENT_REQUIRED")
-            .put("videoCodec", "H264").put("remoteInput", "NOT_AVAILABLE")
+            .put("videoCodec", "H264").put("remoteInput", "ACCESSIBILITY_REQUIRED")
             .put("device", android.os.Build.MODEL))
         PeerSessionRegistry.latestVideoConfig()?.let { send(it) }
         Thread({ readLoop() }, "PhoneBridge-secure-reader").start()
@@ -57,7 +57,7 @@ class SecurePeerSession(
                         }
                         onStatus("安全会话在线；对端：" + packet.optString("device", "Android") +
                             "，角色：" + packet.optString("role", "未知") +
-                            "。H.264 视频接收通道已接入；远程触控仍待实现。")
+                            "。H.264 视频通道已接入；远程触控需要被控端启用无障碍服务。")
                         onMessage(packet)
                     }
                     "CLOSE" -> {

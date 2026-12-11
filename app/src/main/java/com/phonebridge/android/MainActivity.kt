@@ -179,7 +179,7 @@ class MainActivity : Activity() {
             feature == "外屏显示与触控校准" -> showCoverScreenSetup()
             feature == "配对与连接说明" -> showInformation(
                 feature,
-                "两台手机需要安装 PhoneBridge 并连接同一局域网。设备发现基础已接入；安全配对、加密会话和远程控制通道仍在开发，当前不会把发现到的设备误报为已连接。"
+                "两台手机需要安装 PhoneBridge 并连接同一局域网。先在被控端点击“让本机可被发现”，再把配对密钥、IP 和端口输入控制端完成身份验证。连接成功后会建立 AES-GCM 加密会话；被控端本人确认屏幕共享授权后即可传输 H.264 画面，远程点击、滑动和系统导航需要被控端启用 PhoneBridge 无障碍服务。"
             )
             feature == "内屏损坏救援流程" -> showInformation(
                 feature,
@@ -310,7 +310,7 @@ class MainActivity : Activity() {
         startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_MEDIA_PROJECTION)
         showInformation(
             "屏幕共享授权",
-            "Android 将显示系统授权窗口。只有用户明确同意后，应用才可以启动屏幕采集；目前已接入授权请求，实时编码和传输通道仍在开发。"
+            "Android 将显示系统授权窗口。只有用户明确同意后，应用才会启动屏幕采集，并通过已配对的加密会话编码、分块发送 H.264 画面。未配对设备时，采集不会发送给其他设备。"
         )
     }
 
@@ -326,7 +326,7 @@ class MainActivity : Activity() {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
                     else startService(serviceIntent)
-                    projectionStatus?.text = "已获得本次授权，屏幕采集服务正在启动。当前阶段只验证采集会话，尚未向另一台手机传输画面。"
+                    projectionStatus?.text = "已获得本次授权，屏幕采集服务正在启动；如有已配对设备，将通过加密会话发送 H.264 画面。"
                 } catch (e: Exception) {
                     projectionStatus?.text = "授权已获得，但采集服务启动失败：${e.localizedMessage ?: "系统限制"}"
                 }

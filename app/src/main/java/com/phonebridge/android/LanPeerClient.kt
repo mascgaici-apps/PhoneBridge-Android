@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * Client side of the explicit pairing handshake. The connected socket and
- * derived session key are retained for the next encrypted transport stage.
+ * derived session key are retained for authenticated video and remote-control messages.
  */
 class LanPeerClient {
     @Volatile private var socket: Socket? = null
@@ -42,7 +42,7 @@ class LanPeerClient {
                         localRole = "CLIENT",
                         onStatus = onResult
                     ).also { it.start() }
-                    onResult("加密身份验证成功，正在交换设备能力并监测连接状态。画面流和远程触控消息尚未接入。")
+                    onResult("加密身份验证成功，正在交换设备能力并监测连接状态。H.264 画面流和远程操作消息通道已就绪。")
                 }
             } catch (e: Exception) {
                 runCatching { candidate?.close() }

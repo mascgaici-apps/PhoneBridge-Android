@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Advertises this installation for discovery and accepts only the explicit
- * authenticated pairing handshake. It does not yet accept remote input commands.
+ * authenticated pairing handshake. Session messages are handled by SecurePeerSession.
  */
 class LanPeerHost(context: Context) {
     companion object {
@@ -103,7 +103,7 @@ class LanPeerHost(context: Context) {
                 authenticatedSessions[client] = session
                 pairingCompleted.set(true)
                 completed = true
-                onStatus("已建立 AES-GCM 加密会话，正在交换设备能力并监测连接状态。视频和远程触控仍未接入。")
+                onStatus("已建立 AES-GCM 加密会话，正在交换设备能力；H.264 视频与远程操作消息通道已就绪。")
                 session.start()
             } else {
                 client.close()
@@ -121,6 +121,7 @@ class LanPeerHost(context: Context) {
             runCatching { manager.unregisterService(listener) }
         }
         registrationListener = null
+        executor.shutdownNow()
         authenticatedSessions.values.toList().forEach { session -> runCatching { session.close() } }
         authenticatedSessions.clear()
         runCatching { server?.close() }
