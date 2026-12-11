@@ -16,6 +16,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private final Object lock = new Object();
     private Object activeMirror;
     private volatile boolean keepDualMode;
+    private volatile String keepDualStateId;
     private volatile int lastCoverDisplayId = -1;
     private Thread keepDualThread;
 
@@ -215,9 +216,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private void startKeepDualMode(String stateId) {
         synchronized (lock) {
             keepDualMode = true;
-            if (keepDualThread != null && keepDualThread.isAlive()) return;
+            if (keepDualThread != null && keepDualThread.isAlive()
+                    && stateId.equals(keepDualStateId)) return;
+            if (keepDualThread != null && keepDualThread.isAlive()) keepDualThread.interrupt();
+            keepDualStateId = stateId;
             keepDualThread = new Thread(() -> {
-                while (keepDualMode && !Thread.currentThread().isInterrupted()) {
+                while (keepDualMode && stateId.equals(keepDualStateId)
+                        && !Thread.currentThread().isInterrupted()) {
                     try {
                         String policy = run("/system/bin/dumpsys", "window", "policy");
                         boolean awake = policy.contains("interactiveState=INTERACTIVE_STATE_AWAKE");
@@ -267,6 +272,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     private void stopKeepDualMode() {
         keepDualMode = false;
+        keepDualStateId = null;
         Thread thread = keepDualThread;
         keepDualThread = null;
         if (thread != null) thread.interrupt();
