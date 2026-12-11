@@ -70,7 +70,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 filtered.append("\\n[truncated]");
                 break;
             }
-            filtered.append(line).append('\\n');
+            filtered.append(line).append('\n');
         }
         return filtered.length() == 0 ? "(no matching display/input mapping lines)" : filtered.toString().trim();
     }
