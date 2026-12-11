@@ -77,7 +77,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     private String limitDiagnosticText(String value, int maxChars) {
         if (value == null || value.length() <= maxChars) return value;
-        return value.substring(0, maxChars) + "\n[report truncated];
+        return value.substring(0, maxChars) + "\n[report truncated]";
     }
 
     /**
