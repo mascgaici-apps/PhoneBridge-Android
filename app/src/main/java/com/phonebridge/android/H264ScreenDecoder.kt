@@ -14,7 +14,12 @@ class H264ScreenDecoder(private val surface: Surface) : AutoCloseable {
 
     @Synchronized
     fun configure(videoWidth: Int, videoHeight: Int, csd0: ByteArray?, csd1: ByteArray?) {
-        require(videoWidth > 0 && videoHeight > 0)
+        require(videoWidth in 2..4096 && videoHeight in 2..4096 &&
+            videoWidth.toLong() * videoHeight.toLong() <= MAX_DECODE_PIXELS) {
+            "Unsupported or unsafe H.264 frame dimensions"
+        }
+        require(csd0 == null || csd0.size <= MAX_CODEC_CONFIG_BYTES)
+        require(csd1 == null || csd1.size <= MAX_CODEC_CONFIG_BYTES)
         stopCodec()
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, videoWidth, videoHeight)
         if (csd0 != null) format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(csd0))
