@@ -3,6 +3,7 @@ package com.phonebridge.android
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
 /**
@@ -13,6 +14,8 @@ class LanPeerClient {
     @Volatile private var socket: Socket? = null
     @Volatile private var session: SecurePeerSession? = null
     private val connecting = AtomicBoolean(false)
+    private val connectionGeneration = AtomicLong(0)
+    private val stateLock = Any()
 
     fun connect(
         host: String,
@@ -21,6 +24,7 @@ class LanPeerClient {
         onResult: (String) -> Unit
     ) {
         if (!connecting.compareAndSet(false, true)) return
+        val attemptGeneration = connectionGeneration.incrementAndGet()
         Thread({
             var candidate: Socket? = null
             try {
@@ -32,16 +36,48 @@ class LanPeerClient {
                     onResult("配对验证失败。请检查设备地址、端口和完整配对密钥。")
                 } else {
                     candidate.soTimeout = 0
-                    socket?.close()
-                    session?.close()
-                    socket = candidate
+                    if (attemptGeneration != connectionGeneration.get()) {
+                        key.fill(0)
+                        candidate.close()
+                        return@Thread
+                    }
                     val channel = SecureSocketChannel(candidate, key, isServer = false)
                     key.fill(0)
-                    session = SecurePeerSession(
+                    lateinit var newSession: SecurePeerSession
+                    newSession = SecurePeerSession(
                         channel = channel,
                         localRole = "CLIENT",
-                        onStatus = onResult
-                    ).also { it.start() }
+                        onStatus = onResult,
+                        onClosed = {
+                            synchronized(stateLock) {
+                                if (session === newSession) {
+                                    session = null
+                                    socket = null
+                                }
+                            }
+                        }
+                    )
+                    var oldSession: SecurePeerSession? = null
+                    var oldSocket: Socket? = null
+                    val accepted = synchronized(stateLock) {
+                        if (attemptGeneration != connectionGeneration.get()) {
+                            false
+                        } else {
+                            oldSession = session
+                            oldSocket = socket
+                            session = newSession
+                            socket = candidate
+                            true
+                        }
+                    }
+                    if (!accepted) {
+                        newSession.close()
+                        candidate.close()
+                        return@Thread
+                    }
+                    oldSession?.close()
+                    runCatching { oldSocket?.close() }
+                    newSession.start()
                     onResult("加密身份验证成功，正在交换设备能力并监测连接状态。H.264 画面流和远程操作消息通道已就绪。")
                 }
             } catch (e: Exception) {
@@ -58,8 +94,17 @@ class LanPeerClient {
     }
 
     fun close() {
-        runCatching { session?.close() }
-        session = null
-        socket = null
+        // Invalidate any in-flight handshake before detaching the current session.
+        connectionGeneration.incrementAndGet()
+        val oldSession: SecurePeerSession?
+        val oldSocket: Socket?
+        synchronized(stateLock) {
+            oldSession = session
+            oldSocket = socket
+            session = null
+            socket = null
+        }
+        runCatching { oldSession?.close() }
+        runCatching { oldSocket?.close() }
     }
 }

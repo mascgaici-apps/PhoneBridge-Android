@@ -8,6 +8,9 @@ import android.os.SystemClock
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -23,9 +26,12 @@ class LanPeerHost(context: Context) {
     }
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val executor = Executors.newSingleThreadExecutor()
+    // Bound concurrent handshakes and queued sockets from LAN peers.
+    private val clientExecutor = ThreadPoolExecutor(1, 2, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(8), ThreadPoolExecutor.AbortPolicy())
     private val running = AtomicBoolean(false)
     val pairingCode: String = SecurePairingProtocol.newPairingCode()
     private val authenticatedSessions = ConcurrentHashMap<Socket, SecurePeerSession>()
+    private val acceptedClients = ConcurrentHashMap.newKeySet<Socket>()
     private val pairingCreatedAt = SystemClock.elapsedRealtime()
     private val pairingAttempts = AtomicInteger(0)
     private val pairingInProgress = AtomicBoolean(false)
@@ -66,7 +72,14 @@ class LanPeerHost(context: Context) {
                 manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
                 while (running.get()) {
                     val client = socket.accept()
-                    Thread({ handleClient(client, onStatus) }, "PhoneBridge-peer-session").start()
+                    acceptedClients.add(client)
+                    try {
+                        clientExecutor.execute { handleClient(client, onStatus) }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        acceptedClients.remove(client)
+                        runCatching { client.close() }
+                        onStatus("连接请求过多，已拒绝新的配对连接。")
+                    }
                 }
             } catch (e: Exception) {
                 if (running.get()) onStatus("本机广播未能启动：${e.localizedMessage ?: "网络错误"}")
@@ -76,15 +89,16 @@ class LanPeerHost(context: Context) {
     }
 
     private fun handleClient(client: Socket, onStatus: (String) -> Unit) {
-        if (!running.get() || pairingCompleted.get() ||
-            SystemClock.elapsedRealtime() - pairingCreatedAt > PAIRING_CODE_TTL_MS ||
-            !pairingInProgress.compareAndSet(false, true)
-        ) {
-            runCatching { client.close() }
-            return
-        }
-        var completed = false
         try {
+            if (!running.get() || pairingCompleted.get() ||
+                SystemClock.elapsedRealtime() - pairingCreatedAt > PAIRING_CODE_TTL_MS ||
+                !pairingInProgress.compareAndSet(false, true)
+            ) {
+                runCatching { client.close() }
+                return
+            }
+            var completed = false
+            try {
             val key = SecurePairingProtocol.authenticateServer(client, pairingCode) {
                 pairingAttempts.incrementAndGet() <= MAX_PAIRING_ATTEMPTS
             }
@@ -114,8 +128,11 @@ class LanPeerHost(context: Context) {
             }
         } catch (_: Exception) {
             runCatching { client.close() }
+            } finally {
+                if (!completed) pairingInProgress.set(false)
+            }
         } finally {
-            if (!completed) pairingInProgress.set(false)
+            acceptedClients.remove(client)
         }
     }
 
@@ -126,6 +143,9 @@ class LanPeerHost(context: Context) {
         }
         registrationListener = null
         executor.shutdownNow()
+        clientExecutor.shutdownNow()
+        acceptedClients.toList().forEach { client -> runCatching { client.close() } }
+        acceptedClients.clear()
         authenticatedSessions.values.toList().forEach { session -> runCatching { session.close() } }
         authenticatedSessions.clear()
         runCatching { server?.close() }
