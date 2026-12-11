@@ -9,6 +9,7 @@ import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -19,6 +20,8 @@ class LanPeerHost(context: Context) {
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val executor = Executors.newSingleThreadExecutor()
     private val running = AtomicBoolean(false)
+    val pairingCode: String = SecurePairingProtocol.newPairingCode()
+    private val authenticatedSessions = ConcurrentHashMap<Socket, ByteArray>()
     @Volatile private var server: ServerSocket? = null
     @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
 
@@ -55,7 +58,7 @@ class LanPeerHost(context: Context) {
                 manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
                 while (running.get()) {
                     val client = socket.accept()
-                    Thread({ identifyAndClose(client) }, "PhoneBridge-peer-identify").start()
+                    Thread({ handleClient(client, onStatus) }, "PhoneBridge-peer-session").start()
                 }
             } catch (e: Exception) {
                 if (running.get()) onStatus("本机广播未能启动：${e.localizedMessage ?: "网络错误"}")
@@ -64,14 +67,17 @@ class LanPeerHost(context: Context) {
         }
     }
 
-    private fun identifyAndClose(client: Socket) {
-        client.use { socket ->
-            runCatching {
-                val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
-                writer.write("PHONEBRIDGE_DISCOVERY/1")
-                writer.newLine()
-                writer.flush()
+    private fun handleClient(client: Socket, onStatus: (String) -> Unit) {
+        try {
+            val key = SecurePairingProtocol.authenticateServer(client, pairingCode)
+            if (key != null && running.get()) {
+                authenticatedSessions[client] = key
+                onStatus("已完成一台设备的加密身份验证。远程触控与画面消息通道仍在开发，当前不会误报为可控制。")
+            } else {
+                client.close()
             }
+        } catch (_: Exception) {
+            runCatching { client.close() }
         }
     }
 
@@ -81,6 +87,8 @@ class LanPeerHost(context: Context) {
             runCatching { manager.unregisterService(listener) }
         }
         registrationListener = null
+        authenticatedSessions.keys.toList().forEach { socket -> runCatching { socket.close() } }
+        authenticatedSessions.clear()
         runCatching { server?.close() }
         server = null
     }
