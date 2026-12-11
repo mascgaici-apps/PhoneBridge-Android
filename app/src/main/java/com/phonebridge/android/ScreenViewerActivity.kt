@@ -24,7 +24,13 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var videoWidth = 0
     private var videoHeight = 0
     private var decoder: H264ScreenDecoder? = null
-    private val worker = Executors.newSingleThreadExecutor()
+    // Bound queued video work so a slow decoder cannot grow memory without limit.
+    private val worker = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+        java.util.concurrent.ArrayBlockingQueue(128),
+        { runnable -> Thread(runnable, "PhoneBridge-video-decoder").apply { isDaemon = true } },
+        java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy()
+    )
     private var configured = false
     private var touchDownX = 0f
     private var touchDownY = 0f
@@ -97,10 +103,20 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         setContentView(root)
     }
 
+    private fun enqueueWorker(task: () -> Unit) {
+        try {
+            worker.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Activity is shutting down; late network packets are intentionally discarded.
+        }
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
-        decoder = H264ScreenDecoder(holder.surface)
-        PeerSessionRegistry.onIncomingVideoPacket = { packet -> worker.execute { handlePacket(packet) } }
-        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> worker.execute { handlePacket(config) } }
+        PeerSessionRegistry.onIncomingVideoPacket = { packet -> enqueueWorker { handlePacket(packet) } }
+        enqueueWorker {
+            if (holder.surface.isValid) decoder = H264ScreenDecoder(holder.surface)
+        }
+        PeerSessionRegistry.latestIncomingVideoConfig()?.let { config -> enqueueWorker { handlePacket(config) } }
         status.text = "接收窗口已就绪。远程触控需在被控手机启用 PhoneBridge 无障碍服务。"
     }
 
@@ -201,15 +217,24 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         PeerSessionRegistry.onIncomingVideoPacket = null
-        configured = false
-        decoder?.close()
-        decoder = null
+        enqueueWorker {
+            configured = false
+            decoder?.close()
+            decoder = null
+            clearPendingFrame()
+        }
     }
 
     override fun onDestroy() {
         PeerSessionRegistry.onIncomingVideoPacket = null
-        worker.shutdownNow()
-        decoder?.close()
+        // Serialize decoder teardown after any already-accepted packet work.
+        enqueueWorker {
+            configured = false
+            decoder?.close()
+            decoder = null
+            clearPendingFrame()
+        }
+        worker.shutdown()
         super.onDestroy()
     }
 
