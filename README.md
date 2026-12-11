@@ -1,0 +1,77 @@
+# PhoneBridge Android
+
+PhoneBridge is a deliberately simple Android companion for foldable-phone workflows and Android-to-Android rescue control.
+
+## Product navigation: exactly three top-level features
+
+The home screen must show only these three entries. All related controls, permissions, diagnostics, and advanced settings belong inside the appropriate feature. Do not add more top-level menu items.
+
+### 1. Dual-phone control / shared screen
+
+Connect two Android phones so one can view and control the other.
+
+Subsections:
+- Device discovery, pairing, and controller/target role selection.
+- Target screen sharing and remote touch/navigation.
+- Broken-inner-screen rescue workflow.
+- Secure session, permissions, reconnect, and connection diagnostics.
+
+### 2. Inner/cover display projection and touch
+
+Keep all inner-to-cover display and cover-screen input workflows together.
+
+Subsections:
+- Project the inner display to the cover display.
+- Cover-display operation when the inner panel is unusable or absent.
+- Direct cover-screen touch operation and calibration.
+- Use the cover display as a touchpad to control the inner-screen workflow.
+- Tap, drag, scroll, gestures, and sensitivity.
+
+### 3. Screen operating mode
+
+This feature is the single home for fold-state and screen-mode selection.
+
+Subsections:
+- Dual-screen mode.
+- Inner-screen-only mode.
+- Cover-screen-only mode.
+- Manual and fold-state-aware automatic switching.
+- Display parameters such as resolution, density, and refresh-rate information.
+- An explicit fixed-folded / inner-panel-removed device profile for a Galaxy Z Flip5 that has been physically modified and glued shut; this profile must not depend on hinge movement or an available inner panel.
+
+## Navigation principles
+
+- Exactly three main-screen entries; do not create separate main entries for touchpad, projection, fold state, permissions, or diagnostics.
+- Use concise sub-pages within the relevant feature; avoid deep navigation and redundant screens.
+- Prefer a clear, usable workflow over a large list of nonfunctional switches.
+- Clearly label capabilities that are device-dependent or still under development.
+
+## Engineering principles
+
+- Kotlin + AndroidX; separate UI, device capabilities, transport, screen capture, and input handling.
+- Detect actual device capabilities; do not assume all foldables expose the same APIs.
+- Secure phone pairing with authentication, encrypted transport, replay-resistant sessions, and explicit user consent.
+- A normal third-party app cannot silently capture a screen or inject arbitrary system-wide touch input. Screen capture generally requires user-approved MediaProjection on the target device. Arbitrary input injection may require ADB/shell privileges, a privileged/system app, or device-specific capabilities.
+- Do not claim a workflow is supported until the required Android permissions and device-side setup are implemented and tested.
+
+## Current implementation status
+
+The current branch contains the Android project baseline, exactly three feature entries, in-module capability/diagnostic screens, local-network PhoneBridge service discovery (NSD), authenticated P-256 pairing, an AES-256-GCM transport, a Samsung Flex Window App Widget entry point, a guided cover-screen setup page, and a persistent fixed-folded/no-inner-panel profile. Screen sharing uses a user-approved MediaProjection foreground service, H.264 encoding, chunked encrypted frame transport, and a remote viewer; remote input uses the explicitly enabled Accessibility service. The device profile does not itself unlock Samsung cover-screen routing. Dual-phone pairing now includes a 256-bit random pairing secret (five-minute validity, five-attempt limit, one successful pairing), ephemeral P-256 ECDH, HMAC transcript authentication, and an AES-256-GCM framed socket channel with strict sequence checks. The client UI supports manual IP, port, and pairing-secret entry. The encrypted channel carries H.264 configuration/frame packets, heartbeat messages, and remote gesture/global-action commands. Remote control remains dependent on the user enabling the Accessibility service on the controlled phone. A first Z Flip-specific cover mirror path now uses a Shizuku shell UserService to mirror logical display 0 into a SurfaceView on a detected secondary near-square/Flex display, preferring display names that identify a cover panel and retaining display 1 as a device-specific fallback. It maps cover taps, swipes, and long presses back to display-0 coordinates; multi-finger gestures are explicitly not forwarded yet. This depends on Samsung display IDs and hidden system interfaces, requires Shizuku to be running and approved, and is not yet verified on a physically removed inner panel. An initial secondary-display DeX-style launcher shell now lists launchable apps and can request that compatible apps open on a detected external display. This is not native Samsung DeX, and freeform/windowed behavior remains controlled by One UI / Android; automatic orientation-specific desktop behavior and full system display routing remain separate work.
+
+## Milestones
+
+- [x] Establish Android Gradle project structure and CI workflow.
+- [x] Define three top-level modules and consolidate related submenus.
+- [x] Add the first local-network service-discovery layer for dual-phone workflows.
+- [x] Implement explicit high-entropy pairing with ephemeral ECDH and transcript authentication.
+- [x] Add an AES-256-GCM framed socket channel with ordered, replay-resistant message sequencing.
+- [ ] Connect the encrypted session to screen-video streaming and remote-input commands.
+- [x] Add the user-approved MediaProjection foreground capture session and frame-drain pipeline.
+- [ ] Encode captured frames and stream them to the paired phone.
+- [ ] Complete and validate inner-to-cover projection and cover-screen/touchpad interaction on a physically inner-panel-removed Z Flip5.
+- [x] Add an initial Shizuku-authorized SurfaceControl mirror host, aspect-fit rendering, secondary cover-display selection, and mapped tap/swipe/long-press plus navigation-key forwarding (device validation still pending; multi-touch is not implemented).
+- [ ] Implement dual-screen, inner-only, and cover-only work modes with fold-state-aware switching.
+- [x] Add initial read-only device diagnostics and the MediaProjection consent entry point inside the relevant modules.
+- [x] Add a Samsung Flex Window widget shortcut for the Galaxy Z Flip5 cover screen.
+- [ ] Complete guided permission recovery, secure pairing, and end-to-end diagnostics.
+- [ ] Validate supported workflows on real devices and deliver a test APK only after a successful build.

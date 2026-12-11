@@ -1,0 +1,112 @@
+package com.phonebridge.android;
+
+import android.view.SurfaceControl;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.lang.reflect.Method;
+
+/** Shell-identity helper. All privileged operations are explicitly user-authorized through Shizuku. */
+public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
+    private static final String TAG = "PhoneBridgeMirror";
+    private static final String COMPONENT = "com.phonebridge.android/.CoverMirrorActivity";
+    private final Object lock = new Object();
+    private Object activeMirror;
+
+    public CoverMirrorUserService() { }
+
+    @Override public String startCoverMirror(int displayId) {
+        if (displayId <= 0) return "未找到可用的外屏 Display ID";
+        String enabled = run("/system/bin/cmd", "display", "enable-display", Integer.toString(displayId));
+        if (!enabled.startsWith("exit=0")) return "外屏启用失败：" + enabled;
+        try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId), "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
+        return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
+    }
+
+    @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
+        synchronized (lock) {
+            if (host == null || !host.isValid()) return "外屏 Surface 无效";
+            if (hostWidth <= 0 || hostHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return "显示尺寸无效";
+            detachLocked();
+            try {
+                Class<?> sc = Class.forName("android.view.SurfaceControl");
+                java.lang.reflect.Constructor<?> ctor = sc.getDeclaredConstructor();
+                ctor.setAccessible(true);
+                Object mirror = ctor.newInstance();
+                Class<?> wmg = Class.forName("android.view.WindowManagerGlobal");
+                Method getWms = wmg.getDeclaredMethod("getWindowManagerService");
+                getWms.setAccessible(true);
+                Object wms = getWms.invoke(null);
+                Class<?> iwms = Class.forName("android.view.IWindowManager");
+                Method mirrorDisplay = iwms.getMethod("mirrorDisplay", int.class, sc);
+                boolean created = (Boolean) mirrorDisplay.invoke(wms, 0, mirror);
+                if (!created) return "系统拒绝创建主屏镜像层";
+                activeMirror = mirror;
+                Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
+                Object tx = txClass.getDeclaredConstructor().newInstance();
+                Method reparent = txClass.getMethod("reparent", sc, sc);
+                Method setLayer = txClass.getMethod("setLayer", sc, int.class);
+                Method setScale = txClass.getMethod("setScale", sc, float.class, float.class);
+                Method setPosition = txClass.getMethod("setPosition", sc, float.class, float.class);
+                Method show = txClass.getMethod("show", sc);
+                Method apply = txClass.getMethod("apply");
+                float scale = Math.min(hostWidth / (float) sourceWidth, hostHeight / (float) sourceHeight);
+                float x = (hostWidth - sourceWidth * scale) / 2f;
+                float y = (hostHeight - sourceHeight * scale) / 2f;
+                reparent.invoke(tx, mirror, host);
+                setLayer.invoke(tx, mirror, Integer.MAX_VALUE);
+                setScale.invoke(tx, mirror, scale, scale);
+                setPosition.invoke(tx, mirror, x, y);
+                show.invoke(tx, mirror);
+                apply.invoke(tx);
+                return "系统画面镜像已附着；原比例显示，留白区域可放快捷操作。";
+            } catch (Throwable error) {
+                Throwable cause = error.getCause() != null ? error.getCause() : error;
+                Log.e(TAG, "attach mirror failed", cause);
+                detachLocked();
+                return "镜像附着失败：" + cause.getClass().getSimpleName() + ": " + cause.getMessage();
+            }
+        }
+    }
+
+    @Override public String detachCoverSurface() { synchronized (lock) { return detachLocked(); } }
+    private String detachLocked() {
+        Object mirror = activeMirror;
+        activeMirror = null;
+        if (mirror == null) return "没有活动镜像";
+        try {
+            Class<?> sc = Class.forName("android.view.SurfaceControl");
+            Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
+            Object tx = txClass.getDeclaredConstructor().newInstance();
+            txClass.getMethod("remove", sc).invoke(tx, mirror);
+            txClass.getMethod("apply").invoke(tx);
+            return "镜像已停止";
+        } catch (Throwable error) {
+            Log.e(TAG, "detach mirror failed", error);
+            return "镜像清理失败：" + error.getMessage();
+        }
+    }
+    @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "tap", Integer.toString(x), Integer.toString(y)); }
+    @Override public String longPress(int x, int y, int durationMs) {
+        int duration = Math.max(500, Math.min(2000, durationMs));
+        return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x), Integer.toString(y), Integer.toString(x), Integer.toString(y), Integer.toString(duration));
+    }
+    @Override public String swipe(int x1, int y1, int x2, int y2, int durationMs) {
+        return run("/system/bin/input", "touchscreen", "swipe", Integer.toString(x1), Integer.toString(y1), Integer.toString(x2), Integer.toString(y2), Integer.toString(Math.max(80, Math.min(1500, durationMs))));
+    }
+    @Override public String keyEvent(int keyCode) { return run("/system/bin/input", "keyevent", Integer.toString(keyCode)); }
+
+    private String run(String... command) {
+        try {
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+            StringBuilder out = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line; while ((line = reader.readLine()) != null) out.append(line).append('\n');
+            }
+            int code = process.waitFor();
+            return "exit=" + code + (out.length() == 0 ? "" : "\n" + out.toString().trim());
+        } catch (Exception error) { return "ERROR: " + error.getClass().getSimpleName() + ": " + error.getMessage(); }
+    }
+}

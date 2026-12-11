@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:background="#F5F6F8">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="PhoneBridge"
+        android:textColor="#172033"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Flex Window 快捷入口"
+        android:textColor="#596273"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/widget_dual_control"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="双机互控 / 救援" />
+
+    <Button
+        android:id="@+id/widget_cover_mode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="内外屏投射与触控" />
+</LinearLayout>
