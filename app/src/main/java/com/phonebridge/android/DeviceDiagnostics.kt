@@ -26,7 +26,7 @@ object DeviceDiagnostics {
         val displays = displayManager.displays
         val displayDetails = displays.joinToString("\n\n") { display -> describeDisplay(display) }
         val presentationDisplays = displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-        val touchDevices = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
+        val touchDevices = InputDevice.getDeviceIds().asSequence().mapNotNull { deviceId -> InputDevice.getDevice(deviceId) }
             .filter { !it.isVirtual && (it.sources and InputDevice.SOURCE_TOUCHSCREEN) != 0 }
             .joinToString("\n") { device ->
                 val x = device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_TOUCHSCREEN)
