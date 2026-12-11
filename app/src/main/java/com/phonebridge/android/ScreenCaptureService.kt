@@ -29,6 +29,7 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var imageThread: HandlerThread? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     private var frameCount = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -67,12 +68,14 @@ class ScreenCaptureService : Service() {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
             projection = mediaProjection
-            mediaProjection.registerCallback(object : MediaProjection.Callback() {
+            val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
-                    releaseCapture()
+                    releaseCapture(stopProjection = false)
                     stopSelf()
                 }
-            }, Handler(mainLooper))
+            }
+            projectionCallback = callback
+            mediaProjection.registerCallback(callback, Handler(mainLooper))
             startCapture(mediaProjection)
             return START_NOT_STICKY
         } catch (_: SecurityException) {
@@ -144,7 +147,7 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private fun releaseCapture() {
+    private fun releaseCapture(stopProjection: Boolean = true) {
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.setOnImageAvailableListener(null, null) }
@@ -152,11 +155,17 @@ class ScreenCaptureService : Service() {
         imageReader = null
         imageThread?.quitSafely()
         imageThread = null
+        val activeProjection = projection
         projection = null
+        projectionCallback?.let { callback ->
+            runCatching { activeProjection?.unregisterCallback(callback) }
+        }
+        projectionCallback = null
+        if (stopProjection) runCatching { activeProjection?.stop() }
     }
 
     override fun onDestroy() {
-        releaseCapture()
+        releaseCapture(stopProjection = true)
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
