@@ -29,6 +29,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var touchDownX = 0f
     private var touchDownY = 0f
     private var touchDownAt = 0L
+    private var touchGestureInvalid = false
     private var pendingFrameId = -1L
     private var pendingChunkCount = 0
     private var receivedChunks = 0
@@ -54,24 +55,36 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
         root.addView(controls, LinearLayout.LayoutParams(-1, -2))
         surfaceView.setOnTouchListener { view, event ->
-            when (event.action) {
+            when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    touchGestureInvalid = event.pointerCount != 1
                     touchDownX = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     touchDownY = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                     touchDownAt = android.os.SystemClock.elapsedRealtime()
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    val x1 = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val y1 = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    PeerSessionRegistry.broadcast(JSONObject()
-                        .put("type", "REMOTE_GESTURE")
-                        .put("x0", touchDownX).put("y0", touchDownY)
-                        .put("x1", x1).put("y1", y1)
-                        .put("durationMs", (android.os.SystemClock.elapsedRealtime() - touchDownAt).coerceIn(60L, 900L)))
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Never reinterpret a multi-finger gesture as a single-finger tap/swipe.
+                    touchGestureInvalid = true
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_UP -> {
+                    if (!touchGestureInvalid && event.pointerCount == 1) {
+                        val x1 = (event.x / view.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val y1 = (event.y / view.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        PeerSessionRegistry.broadcast(JSONObject()
+                            .put("type", "REMOTE_GESTURE")
+                            .put("x0", touchDownX).put("y0", touchDownY)
+                            .put("x1", x1).put("y1", y1)
+                            .put("durationMs", (android.os.SystemClock.elapsedRealtime() - touchDownAt).coerceIn(60L, 900L)))
+                    }
+                    touchGestureInvalid = false
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    touchGestureInvalid = true
+                    true
+                }
                 else -> true
             }
         }
