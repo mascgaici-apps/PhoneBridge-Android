@@ -77,8 +77,13 @@ class SecureSocketChannel(
 
     private fun secretKey(): SecretKeySpec = synchronized(keyLock) {
         check(!keyCleared) { "PhoneBridge channel key has been cleared" }
-        // SecretKeySpec copies its input, so the temporary copy is isolated from close().
-        SecretKeySpec(key.copyOf(), "AES")
+        // SecretKeySpec copies its input; erase our temporary heap copy immediately.
+        val temporary = key.copyOf()
+        try {
+            SecretKeySpec(temporary, "AES")
+        } finally {
+            temporary.fill(0)
+        }
     }
 
     private fun nonce(direction: Int, counter: Long): ByteArray =
