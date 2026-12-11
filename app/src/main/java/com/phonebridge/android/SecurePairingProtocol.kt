@@ -1,12 +1,10 @@
 package com.phonebridge.android
 
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.Socket
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.net.Socket
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
