@@ -3,8 +3,6 @@ package com.phonebridge.android;
 import android.view.SurfaceControl;
 import android.util.Log;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 
 /** Shell-identity helper. All privileged operations are explicitly user-authorized through Shizuku. */
@@ -137,8 +135,11 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         }
         try { Thread.sleep(700L); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 恢复等待被中断"; }
-        return "OK: 已清除 PhoneBridge 设备状态覆盖；" +
-                run("/system/bin/cmd", "device_state", "print-state");
+        String restored = run("/system/bin/cmd", "device_state", "print-state");
+        if (!restored.startsWith("exit=0")) {
+            return "ERROR: 状态覆盖已清除，但无法读取系统当前状态进行确认：" + restored;
+        }
+        return "OK: 已清除 PhoneBridge 设备状态覆盖；系统当前状态：\\n" + restored;
     }
 
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
