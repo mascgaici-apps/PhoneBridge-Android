@@ -45,7 +45,7 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        if (resultCode != RESULT_OK || resultData == null) {
+        if (resultCode != android.app.Activity.RESULT_OK || resultData == null) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -152,13 +152,8 @@ class ScreenCaptureService : Service() {
         imageReader = null
         imageThread?.quitSafely()
         imageThread = null
-        projection?.let { mediaProjection ->
-            runCatching { mediaProjection.unregisterCallback(projectionCallbackNoop) }
-        }
         projection = null
     }
-
-    private val projectionCallbackNoop = object : MediaProjection.Callback() {}
 
     override fun onDestroy() {
         releaseCapture()
