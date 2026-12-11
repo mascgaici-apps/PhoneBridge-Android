@@ -63,6 +63,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 setPosition.invoke(tx, mirror, x, y);
                 show.invoke(tx, mirror);
                 apply.invoke(tx);
+                closeTransaction(txClass, tx);
                 return "系统画面镜像已附着；原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
@@ -84,12 +85,19 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             Object tx = txClass.getDeclaredConstructor().newInstance();
             txClass.getMethod("remove", sc).invoke(tx, mirror);
             txClass.getMethod("apply").invoke(tx);
+            closeTransaction(txClass, tx);
+            sc.getMethod("release").invoke(mirror);
             return "镜像已停止";
         } catch (Throwable error) {
             Log.e(TAG, "detach mirror failed", error);
             return "镜像清理失败：" + error.getMessage();
         }
     }
+    private void closeTransaction(Class<?> txClass, Object transaction) {
+        try { txClass.getMethod("close").invoke(transaction); }
+        catch (Throwable error) { Log.w(TAG, "Unable to close SurfaceControl transaction", error); }
+    }
+
     @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "tap", Integer.toString(x), Integer.toString(y)); }
     @Override public String longPress(int x, int y, int durationMs) {
         int duration = Math.max(500, Math.min(2000, durationMs));
