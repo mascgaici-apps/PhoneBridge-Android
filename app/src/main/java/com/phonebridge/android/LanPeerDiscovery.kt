@@ -4,42 +4,60 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Discovers PhoneBridge peers advertised on the same local network.
- * Discovery does not itself establish trust or enable remote input.
+ * Discovers PhoneBridge peers and verifies the TCP protocol banner before
+ * showing them. NSD advertisements alone are not treated as a connection.
  */
 class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> Unit) {
     data class Peer(val name: String, val host: String, val port: Int)
 
     companion object {
         const val SERVICE_TYPE = "_phonebridge._tcp."
+        private const val EXPECTED_BANNER = "PHONEBRIDGE_DISCOVERY/1"
     }
 
     private val manager = context.applicationContext
         .getSystemService(Context.NSD_SERVICE) as NsdManager
     private val running = AtomicBoolean(false)
     private val peers = linkedMapOf<String, Peer>()
+    private val ioExecutor = Executors.newCachedThreadPool()
 
     private val discoveryListener = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
 
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-            if (!serviceInfo.serviceType.trimEnd('.').endsWith("_tcp")) return
+            if (!serviceInfo.serviceType.equals(SERVICE_TYPE, ignoreCase = true)) return
             manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
 
                 @Suppress("DEPRECATION")
                 override fun onServiceResolved(info: NsdServiceInfo) {
                     val address = if (Build.VERSION.SDK_INT >= 34) {
-                        info.hostAddresses.firstOrNull()?.hostAddress
+                        info.hostAddresses.firstOrNull()
                     } else {
-                        info.host?.hostAddress
+                        info.host
                     } ?: return
-                    synchronized(peers) {
-                        peers[info.serviceName] = Peer(info.serviceName, address, info.port)
-                        onUpdate(peers.values.toList())
+                    val hostAddress = address.hostAddress ?: return
+                    val name = info.serviceName
+                    val port = info.port
+                    if (!running.get()) return
+
+                    // A service is listed only if it speaks our expected protocol.
+                    ioExecutor.execute {
+                        if (!verifyPeer(hostAddress, port) || !running.get()) return@execute
+                        synchronized(peers) {
+                            if (!running.get()) return@synchronized
+                            peers[name] = Peer(name, hostAddress, port)
+                            onUpdate(peers.values.toList())
+                        }
                     }
                 }
             })
@@ -65,6 +83,19 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
         }
     }
 
+    private fun verifyPeer(host: String, port: Int): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), 1500)
+                socket.soTimeout = 1500
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
+                reader.readLine() == EXPECTED_BANNER
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
         synchronized(peers) {
@@ -82,6 +113,9 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
     fun stop() {
         if (running.compareAndSet(true, false)) {
             runCatching { manager.stopServiceDiscovery(discoveryListener) }
+        }
+        synchronized(peers) {
+            peers.clear()
         }
     }
 }
