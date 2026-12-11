@@ -6,6 +6,12 @@ import java.util.concurrent.CopyOnWriteArraySet
 /** Process-local bridge between capture, decoder UI and authenticated peer sessions. */
 object PeerSessionRegistry {
     private val sessions = CopyOnWriteArraySet<SecurePeerSession>()
+    // Session.close() may hold a session monitor while removing itself. Run the
+    // synchronized empty-registry check asynchronously so it never waits for the
+    // registry monitor from inside that close path.
+    private val incomingCleanup = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "PhoneBridge-video-cleanup").apply { isDaemon = true }
+    }
     @Volatile private var videoConfig: JSONObject? = null
     @Volatile private var incomingVideoConfig: JSONObject? = null
     @Volatile private var incomingVideoHandler: ((JSONObject) -> Unit)? = null
@@ -32,8 +38,9 @@ object PeerSessionRegistry {
     // The follow-up check is synchronized with addWithLatestVideoConfig so a newly-added
     // session cannot be followed by a stale synthetic VIDEO_STOP from the previous session.
     fun remove(session: SecurePeerSession) {
-        sessions.remove(session)
-        clearIncomingStreamIfNoSessions()
+        if (sessions.remove(session)) {
+            incomingCleanup.execute { clearIncomingStreamIfNoSessions() }
+        }
     }
 
     @Synchronized private fun clearIncomingStreamIfNoSessions() {
