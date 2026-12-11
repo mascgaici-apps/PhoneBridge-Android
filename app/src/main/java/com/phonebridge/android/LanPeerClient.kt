@@ -83,8 +83,13 @@ class LanPeerClient {
                     }
                     oldSession?.close()
                     runCatching { oldSocket?.close() }
-                    newSession.start()
-                    onResult("加密身份验证成功，正在交换设备能力并监测连接状态。H.264 画面流和远程操作消息通道已就绪。")
+                    if (newSession.start()) {
+                        onResult("加密身份验证成功，正在交换设备能力并监测连接状态。H.264 画面流和远程操作消息通道已就绪。")
+                    } else {
+                        newSession.close()
+                        runCatching { candidate.close() }
+                        onResult("身份验证已通过，但安全会话启动失败；请重新发起配对。")
+                    }
                 }
             } catch (e: Exception) {
                 runCatching { candidate?.close() }
