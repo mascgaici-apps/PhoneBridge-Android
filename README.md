@@ -1,40 +1,68 @@
 # PhoneBridge Android
 
-PhoneBridge is an Android utility for foldable-phone display workflows and Android-to-Android rescue control.
+PhoneBridge is a deliberately simple Android companion for foldable-phone workflows and Android-to-Android rescue control.
 
-## Product navigation
+## Product navigation: exactly three top-level features
 
-The app uses six consolidated top-level modules. Concrete operations and settings belong in their module's sub-pages; technical implementation details must not become separate top-level menu entries.
+The home screen must show only these three entries. All related controls, permissions, diagnostics, and advanced settings belong inside the appropriate feature. Do not add more top-level menu items.
 
-1. **Dual-phone control** — pair two Android devices, switch controller/target roles, stream the target display, send touch and navigation input, reconnect safely, and support rescue scenarios where the target's inner display is unusable.
-2. **Inner-screen to cover-screen projection** — project the inner display to the cover display, with a dedicated no-usable-inner-panel mode that preserves the same workflow.
-3. **Cover-screen touchpad** — independent touchpad with pointer movement, tap, drag, scrolling, and gesture settings.
-4. **Fold-state control** — fold/unfold-aware display behavior and user-configurable modes.
-5. **Display parameters** — resolution, density (DPI), refresh-rate information and supported adjustments.
-6. **Permissions and diagnostics** — guided permission setup, device capability checks, connection diagnostics, and troubleshooting.
+### 1. Dual-phone control / shared screen
+
+Connect two Android phones so one can view and control the other.
+
+Subsections:
+- Device discovery, pairing, and controller/target role selection.
+- Target screen sharing and remote touch/navigation.
+- Broken-inner-screen rescue workflow.
+- Secure session, permissions, reconnect, and connection diagnostics.
+
+### 2. Inner/cover display projection and touch
+
+Keep all inner-to-cover display and cover-screen input workflows together.
+
+Subsections:
+- Project the inner display to the cover display.
+- Cover-display operation when the inner panel is unusable or absent.
+- Direct cover-screen touch operation and calibration.
+- Use the cover display as a touchpad to control the inner-screen workflow.
+- Tap, drag, scroll, gestures, and sensitivity.
+
+### 3. Screen operating mode
+
+This feature is the single home for fold-state and screen-mode selection.
+
+Subsections:
+- Dual-screen mode.
+- Inner-screen-only mode.
+- Cover-screen-only mode.
+- Manual and fold-state-aware automatic switching.
+- Display parameters such as resolution, density, and refresh-rate information.
+
+## Navigation principles
+
+- Exactly three main-screen entries; do not create separate main entries for touchpad, projection, fold state, permissions, or diagnostics.
+- Use concise sub-pages within the relevant feature; avoid deep navigation and redundant screens.
+- Prefer a clear, usable workflow over a large list of nonfunctional switches.
+- Clearly label capabilities that are device-dependent or still under development.
 
 ## Engineering principles
 
-- Kotlin + AndroidX; keep UI, device capabilities, transport, and input injection separated.
-- Prefer explicit capability detection and graceful fallbacks over device-model assumptions.
-- Treat remote-control pairing as a security boundary: authenticated pairing, encrypted transport, replay-resistant sessions, and explicit user consent.
-- Never claim that remote input or screen capture works without the required Android privileges and device-side setup. Android accessibility, MediaProjection, and shell-level input have different permission models.
-- Build and test incrementally. Do not publish a release APK until CI, installation, and the critical two-device workflows have been validated.
+- Kotlin + AndroidX; separate UI, device capabilities, transport, screen capture, and input handling.
+- Detect actual device capabilities; do not assume all foldables expose the same APIs.
+- Secure phone pairing with authentication, encrypted transport, replay-resistant sessions, and explicit user consent.
+- A normal third-party app cannot silently capture a screen or inject arbitrary system-wide touch input. Screen capture generally requires user-approved MediaProjection on the target device. Arbitrary input injection may require ADB/shell privileges, a privileged/system app, or device-specific capabilities.
+- Do not claim a workflow is supported until the required Android permissions and device-side setup are implemented and tested.
 
-## Current repository state
+## Current implementation status
 
-This repository was empty when initialized. The implementation is being established from a clean baseline; historical branch and pull-request references are not present in this repository.
+The repository was empty at project start. The current branch establishes the Android project baseline, three-entry navigation shell, basic read-only diagnostics, and CI configuration. The feature workflows are not yet complete.
 
-## Planned milestones
+## Milestones
 
-- [ ] Establish reproducible Android Gradle build and CI.
-- [ ] Implement the six-module navigation shell and capability/permission diagnostics.
-- [ ] Implement secure device pairing, role switching, session lifecycle, and reconnect.
-- [ ] Integrate a viable screen-capture/encoding and remote-input transport for supported Android configurations.
-- [ ] Implement cover-screen projection and touchpad workflows with device capability checks.
-- [ ] Add fold-state and display-parameter support where the device exposes the required APIs.
-- [ ] Run automated checks and real-device validation before test APK delivery.
-
-## Important Android platform constraints
-
-A normal third-party Android app cannot silently capture another device's screen or inject arbitrary system-wide touch input. Screen capture generally requires a user-approved MediaProjection session on the target device. Arbitrary input injection may require ADB/shell privileges, a privileged/system app, or device-specific capabilities. The app must guide users through a feasible setup rather than imply that installing the app alone bypasses these restrictions.
+- [x] Establish Android Gradle project structure and CI workflow.
+- [x] Define three top-level modules and consolidate related submenus.
+- [ ] Implement secure dual-phone discovery, pairing, screen stream, and remote input.
+- [ ] Implement inner-to-cover projection and cover-screen/touchpad interaction for supported devices.
+- [ ] Implement dual-screen, inner-only, and cover-only work modes with fold-state-aware switching.
+- [ ] Add guided permissions and diagnostics inside the relevant modules.
+- [ ] Validate supported workflows on real devices and deliver a test APK only after a successful build.
