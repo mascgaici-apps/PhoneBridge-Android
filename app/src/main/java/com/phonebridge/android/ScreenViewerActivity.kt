@@ -27,6 +27,7 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private var videoWidth = 0
     private var videoHeight = 0
     private var decoder: H264ScreenDecoder? = null
+    private var incomingVideoHandlerToken: Long? = null
     // Bound queued video work so a slow decoder cannot grow memory without limit.
     private val worker = java.util.concurrent.ThreadPoolExecutor(
         1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
@@ -259,7 +260,9 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        PeerSessionRegistry.onIncomingVideoPacket = { packet -> enqueueVideoPacket(packet) }
+        incomingVideoHandlerToken = PeerSessionRegistry.registerIncomingVideoPacketHandler { packet ->
+            enqueueVideoPacket(packet)
+        }
         enqueueCriticalWorker {
             if (holder.surface.isValid) decoder = H264ScreenDecoder(holder.surface)
         }
@@ -363,7 +366,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
     }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        PeerSessionRegistry.onIncomingVideoPacket = null
+        incomingVideoHandlerToken?.let(PeerSessionRegistry::unregisterIncomingVideoPacketHandler)
+        incomingVideoHandlerToken = null
         enqueueCriticalWorker {
             configured = false
             decoder?.close()
@@ -373,7 +377,8 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
-        PeerSessionRegistry.onIncomingVideoPacket = null
+        incomingVideoHandlerToken?.let(PeerSessionRegistry::unregisterIncomingVideoPacketHandler)
+        incomingVideoHandlerToken = null
         // Serialize decoder teardown after any already-accepted packet work.
         enqueueCriticalWorker {
             configured = false

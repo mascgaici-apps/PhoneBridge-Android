@@ -8,7 +8,18 @@ object PeerSessionRegistry {
     private val sessions = CopyOnWriteArraySet<SecurePeerSession>()
     @Volatile private var videoConfig: JSONObject? = null
     @Volatile private var incomingVideoConfig: JSONObject? = null
-    @Volatile var onIncomingVideoPacket: ((JSONObject) -> Unit)? = null
+    @Volatile private var incomingVideoHandler: ((JSONObject) -> Unit)? = null
+    @Volatile private var incomingVideoHandlerToken = 0L
+
+    @Synchronized fun registerIncomingVideoPacketHandler(handler: (JSONObject) -> Unit): Long {
+        incomingVideoHandlerToken += 1L
+        incomingVideoHandler = handler
+        return incomingVideoHandlerToken
+    }
+
+    @Synchronized fun unregisterIncomingVideoPacketHandler(token: Long) {
+        if (incomingVideoHandlerToken == token) incomingVideoHandler = null
+    }
 
     @Synchronized fun addWithLatestVideoConfig(session: SecurePeerSession) {
         sessions.add(session)
@@ -34,7 +45,7 @@ object PeerSessionRegistry {
             "VIDEO_CONFIG" -> incomingVideoConfig = JSONObject(packet.toString())
             "VIDEO_STOP" -> incomingVideoConfig = null
         }
-        if (packet.optString("type").startsWith("VIDEO_")) onIncomingVideoPacket?.invoke(packet)
+        if (packet.optString("type").startsWith("VIDEO_")) incomingVideoHandler?.invoke(packet)
     }
     fun activeSessionCount(): Int = sessions.size
 }
