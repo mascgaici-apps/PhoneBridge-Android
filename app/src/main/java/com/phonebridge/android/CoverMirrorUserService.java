@@ -113,14 +113,14 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             if (targetId == null) targetId = fallbackId;
             if (targetId == null) return "ERROR: 当前 One UI 未报告所需的 " +
                     ("dual".equals(mode) ? "CONCURRENT_INNER_DEFAULT" : "CLOSED/FOLDED") +
-                    " 状态；未修改系统状态。\\n" + states;
+                    " 状态；未修改系统状态。\n" + states;
             String changed = run("/system/bin/cmd", "device_state", "state", targetId);
             if (!changed.startsWith("exit=0")) return "ERROR: 系统拒绝切换设备状态：" + changed;
             try { Thread.sleep(700L); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
             String current = run("/system/bin/cmd", "device_state", "print-state");
-            String currentValue = current.contains("\\n")
-                    ? current.substring(current.indexOf("\\n") + 1).trim() : current.trim();
+            String currentValue = current.contains("\n")
+                    ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
             if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
                 return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
             }
