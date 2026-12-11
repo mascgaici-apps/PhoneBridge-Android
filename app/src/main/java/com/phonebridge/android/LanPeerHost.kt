@@ -1,0 +1,82 @@
+package com.phonebridge.android
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Advertises this installation for discovery. The TCP endpoint only returns
+ * a protocol identification line; it does not accept commands or expose input.
+ */
+class LanPeerHost(context: Context) {
+    private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val executor = Executors.newSingleThreadExecutor()
+    private val running = AtomicBoolean(false)
+    @Volatile private var server: ServerSocket? = null
+    @Volatile private var registrationListener: NsdManager.RegistrationListener? = null
+
+    fun start(onStatus: (String) -> Unit = {}) {
+        if (!running.compareAndSet(false, true)) return
+        executor.execute {
+            try {
+                val socket = ServerSocket(0)
+                server = socket
+                val service = NsdServiceInfo().apply {
+                    serviceName = "PhoneBridge-${Build.MODEL.take(18)}"
+                    serviceType = LanPeerDiscovery.SERVICE_TYPE
+                    port = socket.localPort
+                }
+                val listener = object : NsdManager.RegistrationListener {
+                    override fun onServiceRegistered(info: NsdServiceInfo) {
+                        onStatus("本机已在局域网广播，可被另一台 PhoneBridge 发现。")
+                    }
+                    override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                        onStatus("设备广播失败（错误码 $errorCode）。")
+                        stop()
+                    }
+                    override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+                    override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                        onStatus("停止广播时出现错误（错误码 $errorCode）。")
+                    }
+                }
+                registrationListener = listener
+                manager.registerService(service, NsdManager.PROTOCOL_DNS_SD, listener)
+                while (running.get()) {
+                    val client = socket.accept()
+                    executor.execute { identifyAndClose(client) }
+                }
+            } catch (e: Exception) {
+                if (running.get()) onStatus("本机广播未能启动：${e.localizedMessage ?: "网络错误"}")
+                stop()
+            }
+        }
+    }
+
+    private fun identifyAndClose(client: Socket) {
+        client.use { socket ->
+            runCatching {
+                val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
+                writer.write("PHONEBRIDGE_DISCOVERY/1")
+                writer.newLine()
+                writer.flush()
+            }
+        }
+    }
+
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+        registrationListener?.let { listener ->
+            runCatching { manager.unregisterService(listener) }
+        }
+        registrationListener = null
+        runCatching { server?.close() }
+        server = null
+    }
+}
