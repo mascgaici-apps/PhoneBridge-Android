@@ -122,8 +122,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
                 return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
             }
+            if ("dual".equals(mode)) startKeepDualMode(targetId);
         }
-        if ("dual".equals(mode)) startKeepDualMode(targetId);
         return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。" +
                 ("dual".equals(mode) ? "；已启用唤醒后自动恢复双屏状态。" : "");
     }
