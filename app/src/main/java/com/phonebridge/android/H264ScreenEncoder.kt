@@ -57,7 +57,8 @@ class H264ScreenEncoder(
                     index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> onOutputFormat(encoder.outputFormat)
                     index >= 0 -> {
                         val buffer = encoder.getOutputBuffer(index)
-                        if (buffer != null && info.size > 0) {
+                        if (buffer != null && info.size > 0 &&
+                            info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             val bytes = ByteArray(info.size)
