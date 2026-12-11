@@ -10,15 +10,19 @@ object PeerSessionRegistry {
     @Volatile private var incomingVideoConfig: JSONObject? = null
     @Volatile var onIncomingVideoPacket: ((JSONObject) -> Unit)? = null
 
-    fun add(session: SecurePeerSession) { sessions.add(session) }
-    fun remove(session: SecurePeerSession) { sessions.remove(session) }
-    fun publishVideoConfig(packet: JSONObject) {
-        videoConfig = JSONObject(packet.toString())
-        broadcast(packet)
+    @Synchronized fun addWithLatestVideoConfig(session: SecurePeerSession) {
+        sessions.add(session)
+        // Keep registration and config replay ordered with VIDEO_CONFIG / VIDEO_STOP broadcasts.
+        videoConfig?.let { session.send(JSONObject(it.toString())) }
     }
-    fun latestVideoConfig(): JSONObject? = videoConfig?.let { JSONObject(it.toString()) }
-    fun latestIncomingVideoConfig(): JSONObject? = incomingVideoConfig?.let { JSONObject(it.toString()) }
-    fun broadcast(packet: JSONObject) {
+    @Synchronized fun remove(session: SecurePeerSession) { sessions.remove(session) }
+    @Synchronized fun publishVideoConfig(packet: JSONObject) {
+        videoConfig = JSONObject(packet.toString())
+        sessions.toList().forEach { it.send(packet) }
+    }
+    @Synchronized fun latestVideoConfig(): JSONObject? = videoConfig?.let { JSONObject(it.toString()) }
+    @Synchronized fun latestIncomingVideoConfig(): JSONObject? = incomingVideoConfig?.let { JSONObject(it.toString()) }
+    @Synchronized fun broadcast(packet: JSONObject) {
         if (packet.optString("type") == "VIDEO_STOP") videoConfig = null
         sessions.toList().forEach { it.send(packet) }
     }
