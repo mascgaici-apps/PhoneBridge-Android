@@ -12,6 +12,7 @@ import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.EditText
 import android.text.InputType
+import android.content.ClipboardManager
 import android.graphics.Color
 import android.util.Base64
 import org.json.JSONObject
@@ -81,6 +82,24 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
             setPadding(16, 8, 16, 8)
         }
         root.addView(remoteText, LinearLayout.LayoutParams(-1, -2))
+        root.addView(Button(this).apply {
+            text = "发送本机剪贴板到被控手机"
+            isAllCaps = false
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = clipboard.primaryClip
+                val value = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString() else null
+                if (value != null && value.length <= 4_096 &&
+                    value.toByteArray(Charsets.UTF_8).size <= 16_384) {
+                    PeerSessionRegistry.broadcast(JSONObject()
+                        .put("type", "REMOTE_CLIPBOARD_SET")
+                        .put("text", value))
+                    status.text = "已发送剪贴板文本；被控手机剪贴板已请求更新，可在目标端手动粘贴。"
+                } else {
+                    status.text = "剪贴板为空、非纯文本，或超过 4096 个字符。"
+                }
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
         root.addView(Button(this).apply {
             text = "发送文字到被控手机"
             isAllCaps = false

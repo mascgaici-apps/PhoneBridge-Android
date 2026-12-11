@@ -28,6 +28,7 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     fun handleRemoteCommand(packet: JSONObject) {
         when (packet.optString("type")) {
             "REMOTE_TEXT_INPUT" -> insertRemoteText(packet.optString("text"))
+            "REMOTE_CLIPBOARD_SET" -> setRemoteClipboard(packet.optString("text"))
             "REMOTE_GLOBAL_ACTION" -> {
                 val action = when (packet.optString("action")) {
                     "BACK" -> GLOBAL_ACTION_BACK
@@ -78,6 +79,19 @@ class RemoteControlAccessibilityService : AccessibilityService() {
                 }
                 dispatchGesture(builder.build(), null, null)
             }
+        }
+    }
+
+    /**
+     * Receives a one-way clipboard payload only after an explicit controller action.
+     * The target clipboard is set, never read or transmitted back by this service.
+     */
+    private fun setRemoteClipboard(text: String) {
+        if (text.length > MAX_REMOTE_CLIPBOARD_CHARS ||
+            text.toByteArray(Charsets.UTF_8).size > MAX_REMOTE_CLIPBOARD_BYTES) return
+        runCatching {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("PhoneBridge", text))
         }
     }
 
@@ -153,6 +167,8 @@ class RemoteControlAccessibilityService : AccessibilityService() {
     companion object {
         private const val MAX_REMOTE_TEXT_CHARS = 2_048
         private const val MAX_REMOTE_TEXT_BYTES = 8_192
+        private const val MAX_REMOTE_CLIPBOARD_CHARS = 4_096
+        private const val MAX_REMOTE_CLIPBOARD_BYTES = 16_384
         @Volatile private var instance: RemoteControlAccessibilityService? = null
         fun handle(packet: JSONObject) { instance?.handleRemoteCommand(packet) }
     }
