@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.MotionEvent
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.TextView
 import android.widget.LinearLayout
@@ -18,6 +20,9 @@ import java.io.ByteArrayOutputStream
 class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var status: TextView
     private lateinit var surfaceView: SurfaceView
+    private lateinit var videoContainer: FrameLayout
+    private var videoWidth = 0
+    private var videoHeight = 0
     private var decoder: H264ScreenDecoder? = null
     private val worker = Executors.newSingleThreadExecutor()
     private var configured = false
@@ -70,7 +75,11 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                 else -> true
             }
         }
-        root.addView(surfaceView, LinearLayout.LayoutParams(-1, 0, 1f))
+        videoContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(videoContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -87,9 +96,14 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
                 "VIDEO_CONFIG" -> {
                     val csd0 = packet.optString("csd0").takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.NO_WRAP) }
                     val csd1 = packet.optString("csd1").takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.NO_WRAP) }
-                    decoder?.configure(packet.getInt("width"), packet.getInt("height"), csd0, csd1)
+                    videoWidth = packet.getInt("width")
+                    videoHeight = packet.getInt("height")
+                    decoder?.configure(videoWidth, videoHeight, csd0, csd1)
                     configured = true
-                    runOnUiThread { status.text = "已连接视频流：${packet.optInt("width")} × ${packet.optInt("height")}" }
+                    runOnUiThread {
+                        fitVideoSurface()
+                        status.text = "已连接视频流：${videoWidth} × ${videoHeight}"
+                    }
                 }
                 "VIDEO_FRAME_PART" -> {
                     if (!configured) return
@@ -133,7 +147,25 @@ class ScreenViewerActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (videoWidth > 0 && videoHeight > 0) fitVideoSurface()
+    }
+
+    private fun fitVideoSurface() {
+        if (!::videoContainer.isInitialized || videoWidth <= 0 || videoHeight <= 0) return
+        videoContainer.post {
+            val availableWidth = videoContainer.width
+            val availableHeight = videoContainer.height
+            if (availableWidth <= 0 || availableHeight <= 0) return@post
+            val scale = minOf(
+                availableWidth.toFloat() / videoWidth,
+                availableHeight.toFloat() / videoHeight
+            )
+            val fittedWidth = (videoWidth * scale).toInt().coerceAtLeast(1)
+            val fittedHeight = (videoHeight * scale).toInt().coerceAtLeast(1)
+            surfaceView.layoutParams = FrameLayout.LayoutParams(fittedWidth, fittedHeight, Gravity.CENTER)
+        }
+    }
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         PeerSessionRegistry.onIncomingVideoPacket = null
         configured = false
