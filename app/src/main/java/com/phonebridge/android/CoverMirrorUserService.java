@@ -377,7 +377,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private String outputSuffix(java.io.ByteArrayOutputStream captured) {
         synchronized (captured) {
             if (captured.size() == 0) return "";
-            return "\n" + captured.toString(java.nio.charset.StandardCharsets.UTF_8).trim();
+            return "\n" + new String(captured.toByteArray(), java.nio.charset.StandardCharsets.UTF_8).trim();
         }
     }
 }
