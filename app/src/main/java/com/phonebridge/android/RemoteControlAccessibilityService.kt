@@ -112,8 +112,9 @@ class RemoteControlAccessibilityService : AccessibilityService() {
         if (existing.length > MAX_EXISTING_FIELD_CHARS) return
         val selectionStart = target.textSelectionStart
         val selectionEnd = target.textSelectionEnd
-        val start = if (selectionStart in 0..existing.length) selectionStart else existing.length
-        val end = if (selectionEnd in start..existing.length) selectionEnd else start
+        val hasSelection = selectionStart in 0..existing.length && selectionEnd in 0..existing.length
+        val start = if (hasSelection) minOf(selectionStart, selectionEnd) else existing.length
+        val end = if (hasSelection) maxOf(selectionStart, selectionEnd) else start
         val updated = existing.substring(0, start) + text + existing.substring(end)
         if (updated.length > MAX_EXISTING_FIELD_CHARS) return
         val arguments = android.os.Bundle().apply {
