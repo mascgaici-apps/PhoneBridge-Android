@@ -41,20 +41,53 @@ class RemoteControlAccessibilityService : AccessibilityService() {
                 val metrics = resources.displayMetrics
                 val maxX = (metrics.widthPixels - 1).coerceAtLeast(1).toFloat()
                 val maxY = (metrics.heightPixels - 1).coerceAtLeast(1).toFloat()
-                val x0 = packet.optDouble("x0", 0.5).toFloat().coerceIn(0f, 1f) * maxX
-                val y0 = packet.optDouble("y0", 0.5).toFloat().coerceIn(0f, 1f) * maxY
-                val x1 = packet.optDouble("x1", 0.5).toFloat().coerceIn(0f, 1f) * maxX
-                val y1 = packet.optDouble("y1", 0.5).toFloat().coerceIn(0f, 1f) * maxY
+                val path = normalizedPath(
+                    packet.optDouble("x0", 0.5).toFloat(), packet.optDouble("y0", 0.5).toFloat(),
+                    packet.optDouble("x1", 0.5).toFloat(), packet.optDouble("y1", 0.5).toFloat(),
+                    maxX, maxY
+                ) ?: return
                 val duration = packet.optLong("durationMs", 120L).coerceIn(50L, 1_200L)
-                val path = Path().apply {
-                    moveTo(x0, y0)
-                    lineTo(if (x0 == x1 && y0 == y1) (x1 + 1f).coerceAtMost(maxX) else x1, y1)
-                }
-                val gesture = GestureDescription.Builder()
+                dispatchGesture(GestureDescription.Builder()
                     .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
-                    .build()
-                dispatchGesture(gesture, null, null)
+                    .build(), null, null)
             }
+            "REMOTE_MULTITOUCH" -> {
+                if (Build.VERSION.SDK_INT < 24) return
+                val strokes = packet.optJSONArray("strokes") ?: return
+                if (strokes.length() !in 2..5) return
+                val metrics = resources.displayMetrics
+                val maxX = (metrics.widthPixels - 1).coerceAtLeast(1).toFloat()
+                val maxY = (metrics.heightPixels - 1).coerceAtLeast(1).toFloat()
+                val duration = packet.optLong("durationMs", 160L).coerceIn(50L, 1_200L)
+                val builder = GestureDescription.Builder()
+                for (index in 0 until strokes.length()) {
+                    val stroke = strokes.optJSONObject(index) ?: return
+                    val path = normalizedPath(
+                        stroke.optDouble("x0", Double.NaN).toFloat(),
+                        stroke.optDouble("y0", Double.NaN).toFloat(),
+                        stroke.optDouble("x1", Double.NaN).toFloat(),
+                        stroke.optDouble("y1", Double.NaN).toFloat(),
+                        maxX, maxY
+                    ) ?: return
+                    builder.addStroke(GestureDescription.StrokeDescription(path, 0, duration))
+                }
+                dispatchGesture(builder.build(), null, null)
+            }
+        }
+    }
+
+    private fun normalizedPath(
+        rawX0: Float, rawY0: Float, rawX1: Float, rawY1: Float,
+        maxX: Float, maxY: Float
+    ): Path? {
+        if (!rawX0.isFinite() || !rawY0.isFinite() || !rawX1.isFinite() || !rawY1.isFinite()) return null
+        val x0 = rawX0.coerceIn(0f, 1f) * maxX
+        val y0 = rawY0.coerceIn(0f, 1f) * maxY
+        val x1 = rawX1.coerceIn(0f, 1f) * maxX
+        val y1 = rawY1.coerceIn(0f, 1f) * maxY
+        return Path().apply {
+            moveTo(x0, y0)
+            lineTo(if (x0 == x1 && y0 == y1) (x1 + 1f).coerceAtMost(maxX) else x1, y1)
         }
     }
 
