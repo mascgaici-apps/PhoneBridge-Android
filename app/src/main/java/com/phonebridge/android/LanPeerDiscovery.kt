@@ -9,7 +9,6 @@ import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -64,10 +63,12 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
         }
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-            synchronized(peers) {
+            if (!running.get()) return
+            val snapshot = synchronized(peers) {
                 peers.remove(serviceInfo.serviceName)
-                onUpdate(peers.values.toList())
+                peers.values.toList()
             }
+            onUpdate(snapshot)
         }
 
         override fun onDiscoveryStopped(serviceType: String) {
@@ -114,8 +115,11 @@ class LanPeerDiscovery(context: Context, private val onUpdate: (List<Peer>) -> U
         if (running.compareAndSet(true, false)) {
             runCatching { manager.stopServiceDiscovery(discoveryListener) }
         }
-        synchronized(peers) {
+        val wasNotEmpty = synchronized(peers) {
+            val hadPeers = peers.isNotEmpty()
             peers.clear()
+            hadPeers
         }
+        if (wasNotEmpty) onUpdate(emptyList())
     }
 }
