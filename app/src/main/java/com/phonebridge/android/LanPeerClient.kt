@@ -3,6 +3,7 @@ package com.phonebridge.android
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
 
 /**
  * Client side of the explicit pairing handshake. The connected socket and
@@ -10,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class LanPeerClient {
     @Volatile private var socket: Socket? = null
-    @Volatile private var channel: SecureSocketChannel? = null
+    @Volatile private var session: SecurePeerSession? = null
     private val connecting = AtomicBoolean(false)
 
     fun connect(
@@ -32,11 +33,16 @@ class LanPeerClient {
                 } else {
                     candidate.soTimeout = 0
                     socket?.close()
-                    channel?.close()
+                    session?.close()
                     socket = candidate
-                    channel = SecureSocketChannel(candidate, key, isServer = false)
+                    val channel = SecureSocketChannel(candidate, key, isServer = false)
                     key.fill(0)
-                    onResult("加密身份验证成功，AES-GCM 会话已建立。画面流和远程触控消息尚未接入。")
+                    session = SecurePeerSession(
+                        channel = channel,
+                        localRole = "CLIENT",
+                        onStatus = onResult
+                    ).also { it.start() }
+                    onResult("加密身份验证成功，正在交换设备能力并监测连接状态。画面流和远程触控消息尚未接入。")
                 }
             } catch (e: Exception) {
                 runCatching { candidate?.close() }
@@ -47,16 +53,13 @@ class LanPeerClient {
         }, "PhoneBridge-pair-client").start()
     }
 
-    fun sendEncryptedMessage(message: ByteArray) {
-        channel?.sendMessage(message) ?: error("尚未建立配对会话")
+    fun sendSessionMessage(message: JSONObject) {
+        session?.send(message) ?: error("尚未建立配对会话")
     }
 
-    fun readEncryptedMessage(): ByteArray =
-        channel?.readMessage() ?: error("尚未建立配对会话")
-
     fun close() {
-        runCatching { channel?.close() }
-        channel = null
+        runCatching { session?.close() }
+        session = null
         socket = null
     }
 }
