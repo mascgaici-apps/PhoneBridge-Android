@@ -83,8 +83,9 @@ class ScreenCaptureService : Service() {
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
         // Cap stream size to keep key frames within the encrypted transport's message limit.
-        val scale = minOf(1f, 1280f / metrics.widthPixels.coerceAtLeast(1),
-            720f / metrics.heightPixels.coerceAtLeast(1))
+        val longEdge = maxOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val shortEdge = minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1)
+        val scale = minOf(1f, 1280f / longEdge, 720f / shortEdge)
         val width = ((metrics.widthPixels * scale).toInt().coerceAtLeast(2) / 2) * 2
         val height = ((metrics.heightPixels * scale).toInt().coerceAtLeast(2) / 2) * 2
         val density = metrics.densityDpi
@@ -96,13 +97,22 @@ class ScreenCaptureService : Service() {
             frameRate = 20,
             onEncodedFrame = { bytes, pts, flags ->
                 // A single JSON packet must remain below SecureSocketChannel's 1 MiB cap.
-                if (bytes.size <= MAX_FRAME_BYTES && PeerSessionRegistry.activeSessionCount() > 0) {
-                    PeerSessionRegistry.broadcast(JSONObject()
-                        .put("type", "VIDEO_FRAME")
-                        .put("frameId", frameSequence.incrementAndGet())
-                        .put("pts", pts)
-                        .put("flags", flags)
-                        .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                if (PeerSessionRegistry.activeSessionCount() > 0) {
+                    val frameId = frameSequence.incrementAndGet()
+                    val parts = (bytes.size + MAX_FRAME_PART_BYTES - 1) / MAX_FRAME_PART_BYTES
+                    for (part in 0 until parts) {
+                        val start = part * MAX_FRAME_PART_BYTES
+                        val end = minOf(bytes.size, start + MAX_FRAME_PART_BYTES)
+                        val chunk = bytes.copyOfRange(start, end)
+                        PeerSessionRegistry.broadcast(JSONObject()
+                            .put("type", "VIDEO_FRAME_PART")
+                            .put("frameId", frameId)
+                            .put("chunkIndex", part)
+                            .put("chunkCount", parts)
+                            .put("pts", pts)
+                            .put("flags", flags)
+                            .put("data", Base64.encodeToString(chunk, Base64.NO_WRAP)))
+                    }
                 }
             },
             onOutputFormat = { format -> publishCodecConfig(format, width, height) },
@@ -180,6 +190,6 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "phonebridge_screen_capture"
         private const val NOTIFICATION_ID = 4103
-        private const val MAX_FRAME_BYTES = 700_000
+        private const val MAX_FRAME_PART_BYTES = 400_000
     }
 }
