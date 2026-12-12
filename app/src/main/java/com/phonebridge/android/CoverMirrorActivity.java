@@ -117,7 +117,12 @@ public final class CoverMirrorActivity extends Activity {
                 }, "PhoneBridge-cover-launch").start();
             }
         }
-        @Override public void onServiceDisconnected(ComponentName name) { bridge = null; bindRequested = false; }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            bridge = null;
+            bindRequested = false;
+            mirrorGeometryReady = false;
+            updateStatus("系统显示辅助服务连接已中断；返回此页面后会重新连接。");
+        }
     };
     private final Shizuku.OnBinderReceivedListener binderListener = () -> bindUserService();
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
@@ -570,6 +575,9 @@ public final class CoverMirrorActivity extends Activity {
         if (isCoverHost) {
             mirrorGeometryReady = false;
             ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
+            // Shizuku UserService Binder can die independently of this Activity.
+            // Rebind on resume instead of leaving a live-looking but inert cover surface.
+            if (bridge == null) bindUserService();
             // The vendor may remove the mirror layer while the cover host is paused or
             // the fold state changes. Re-read the source geometry and reattach on resume.
             main.removeCallbacks(refreshMirror);
