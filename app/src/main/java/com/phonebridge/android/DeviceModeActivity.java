@@ -33,6 +33,8 @@ public final class DeviceModeActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile ICoverMirrorService service;
     private boolean bindRequested;
+    private boolean permissionRequestPending;
+    private boolean permissionDenied;
     private boolean fixedFoldedNoInner;
     private String pendingMode;
     private TextView status;
@@ -58,8 +60,14 @@ public final class DeviceModeActivity extends Activity {
     private final Shizuku.OnBinderReceivedListener binderListener = this::bindUserService;
     private final Shizuku.OnRequestPermissionResultListener permissionListener = (requestCode, grantResult) -> {
         if (requestCode != REQUEST_SHIZUKU) return;
-        if (grantResult == PackageManager.PERMISSION_GRANTED) bindUserService();
-        else updateStatus("未授予 Shizuku 权限；未修改设备状态。");
+        permissionRequestPending = false;
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            permissionDenied = false;
+            bindUserService();
+        } else {
+            permissionDenied = true;
+            updateStatus("未授予 Shizuku 权限；未修改设备状态。点击“重新连接 / 请求 Shizuku 权限”可再次尝试。");
+        }
     };
 
     @Override protected void onCreate(Bundle state) {
@@ -76,7 +84,7 @@ public final class DeviceModeActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (service == null) bindUserService();
+        if (service == null && !permissionRequestPending && !permissionDenied) bindUserService();
     }
 
     private void handleUserServiceConnected(IBinder binder) {
@@ -106,6 +114,7 @@ public final class DeviceModeActivity extends Activity {
         fixedFoldedNoInner = getSharedPreferences("phonebridge_device_profile", MODE_PRIVATE)
                 .getBoolean("fixed_folded_no_inner", false);
         pendingMode = intent.getStringExtra(EXTRA_REQUESTED_MODE);
+        permissionDenied = false;
         buildUi();
         if (pendingMode != null && service != null) {
             requestMode(pendingMode);
@@ -159,6 +168,16 @@ public final class DeviceModeActivity extends Activity {
         addModeButton(content, "单外屏工作（请求 CLOSED / FOLDED）", "cover", true);
         addModeButton(content, "根据折叠状态自动切换（交还 One UI）", "auto", true);
 
+        Button retry = new Button(this);
+        retry.setText("重新连接 / 请求 Shizuku 权限");
+        retry.setAllCaps(false);
+        retry.setOnClickListener(v -> {
+            if (permissionRequestPending) return;
+            permissionDenied = false;
+            bindUserService();
+        });
+        content.addView(retry, buttonParams());
+
         Button inspect = new Button(this);
         inspect.setText("检查 One UI 支持的设备状态");
         inspect.setAllCaps(false);
@@ -201,8 +220,15 @@ public final class DeviceModeActivity extends Activity {
         }
         try {
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(REQUEST_SHIZUKU);
-                updateStatus("等待你授予 PhoneBridge Shizuku 权限……");
+                if (permissionDenied) {
+                    updateStatus("尚未授予 Shizuku 权限；点击“重新连接 / 请求 Shizuku 权限”后再试。");
+                    return;
+                }
+                if (!permissionRequestPending) {
+                    permissionRequestPending = true;
+                    Shizuku.requestPermission(REQUEST_SHIZUKU);
+                    updateStatus("等待你授予 PhoneBridge Shizuku 权限……");
+                }
                 return;
             }
             bindRequested = true;
@@ -210,6 +236,7 @@ public final class DeviceModeActivity extends Activity {
             updateStatus("正在连接 One UI 设备状态服务……");
         } catch (Throwable failure) {
             bindRequested = false;
+            permissionRequestPending = false;
             updateStatus("Shizuku 连接失败：" + (failure.getMessage() == null ? "系统暂不可用" : failure.getMessage()));
         }
     }
