@@ -3,6 +3,7 @@ package com.phonebridge.android
 import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.content.pm.ResolveInfo
 import android.hardware.display.DisplayManager
 import android.view.Display
@@ -31,6 +32,7 @@ class ExternalDesktopActivity : Activity() {
     private var desktopDensity = 1f
     private var desktopWidthPixels = 0
     private var desktopHeightPixels = 0
+    private var pendingFocusPackage: String? = null
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -109,6 +111,7 @@ class ExternalDesktopActivity : Activity() {
     }
 
     private fun buildDesktop(restoreScrollY: Int = 0) {
+        pendingFocusPackage = if (::appContainer.isInitialized) appContainer.findFocus()?.tag as? String else null
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
@@ -157,8 +160,13 @@ class ExternalDesktopActivity : Activity() {
         root.addView(taskbar, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         populateApps()
-        if (restoreScrollY > 0) {
-            scroll.post { scroll.scrollTo(0, restoreScrollY) }
+        val focusPackage = pendingFocusPackage
+        if (restoreScrollY > 0 || focusPackage != null) {
+            scroll.post {
+                if (restoreScrollY > 0) scroll.scrollTo(0, restoreScrollY)
+                if (focusPackage != null) appContainer.findViewWithTag<Button>(focusPackage)?.requestFocus()
+                pendingFocusPackage = null
+            }
         }
     }
 
@@ -196,13 +204,17 @@ class ExternalDesktopActivity : Activity() {
     }
 
     private fun createAppButton(info: ResolveInfo): Button = Button(this).apply {
-        text = info.loadLabel(packageManager)
+        val packageName = info.activityInfo.packageName
+        tag = packageName
+        text = runCatching { info.loadLabel(packageManager) }.getOrElse { packageName.substringAfterLast('.') }
         isAllCaps = false
         gravity = Gravity.CENTER
         textSize = 12f
         compoundDrawablePadding = dp(6)
-        setCompoundDrawablesWithIntrinsicBounds(null, info.loadIcon(packageManager), null, null)
-        setOnClickListener { launchPackage(info.activityInfo.packageName) }
+        runCatching { info.loadIcon(packageManager) }.onSuccess { icon ->
+            setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
+        }
+        setOnClickListener { launchPackage(packageName) }
     }
 
     private fun addTaskbarButton(parent: LinearLayout, label: String, action: () -> Unit) {
@@ -237,8 +249,12 @@ class ExternalDesktopActivity : Activity() {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(desktopDisplayId).toBundle())
-        } catch (error: Exception) {
-            status.text = "系统拒绝在外接屏启动此应用：${error.localizedMessage ?: "设备多窗口策略限制"}"
+        } catch (error: ActivityNotFoundException) {
+            status.text = "找不到应用启动页面：" + (error.localizedMessage ?: "未知应用")
+        } catch (error: SecurityException) {
+            status.text = "系统安全策略阻止启动：" + (error.localizedMessage ?: "设备多窗口策略限制")
+        } catch (error: RuntimeException) {
+            status.text = "启动失败：" + (error.localizedMessage ?: "系统或应用暂时不可用")
         }
     }
 
