@@ -163,7 +163,7 @@ public class CoverMirrorActivity extends Activity {
                                         && recoveryGeneration == displayRecoveryGeneration
                                         && hostDisplayId == recoveredDisplayId) {
                                     updateStatus(result);
-                                    if (result != null && result.startsWith("已请求")) {
+                                    if (result != null && result.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
                                         main.removeCallbacks(refreshMirror);
                                         main.postDelayed(refreshMirror, 350L);
                                     }
@@ -470,7 +470,7 @@ public class CoverMirrorActivity extends Activity {
                                         && recoveryGeneration == displayRecoveryGeneration
                                         && hostDisplayId == recoveredDisplayId) {
                                     updateStatus(result);
-                                    if (result != null && result.startsWith("已请求")) {
+                                    if (result != null && result.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
                                         main.removeCallbacks(refreshMirror);
                                         main.postDelayed(refreshMirror, 350L);
                                     }
