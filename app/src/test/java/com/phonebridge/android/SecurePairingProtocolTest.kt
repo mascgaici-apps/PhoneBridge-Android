@@ -194,7 +194,8 @@ class SecureSocketChannelTest {
     @Test fun replayedFrameIsRejected() {
         val key = ByteArray(32) { 9 }
         val message = "one-time frame".toByteArray()
-        val nonce = ByteBuffer.allocate(12).putInt(2).putLong(0L).array()
+        // A client-side channel receives server-to-client frames (direction 1).
+        val nonce = ByteBuffer.allocate(12).putInt(1).putLong(0L).array()
         val aad = nonce.copyOf()
         val encrypted = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").run {
             init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
