@@ -179,9 +179,14 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 Method mirrorDisplay = iwms.getMethod("mirrorDisplay", int.class, sc);
                 boolean created = (Boolean) mirrorDisplay.invoke(wms, 0, mirror);
                 if (!created) {
-                    releaseMirror(sc, mirror);
-                    mirror = null;
-                    return "系统拒绝创建主屏镜像层";
+                    // Even when the compositor declines creation, release() can fail.
+                    // Retain ownership in that case so a later detach/attach can retry
+                    // instead of silently abandoning a live SurfaceControl handle.
+                    activeMirror = mirror;
+                    activeMirrorRemoved = true; // No compositor layer was created.
+                    adopted = true;
+                    String cleanup = detachLocked();
+                    return "系统拒绝创建主屏镜像层；资源清理结果：" + cleanup;
                 }
                 activeMirror = mirror;
                 activeMirrorRemoved = false;
