@@ -171,7 +171,14 @@ class MainActivity : Activity() {
     private fun handleFeature(module: Int, feature: String) {
         when {
             feature == "扫描局域网设备" -> showPeerDiscovery()
-            feature == "查看已连接设备画面" -> startActivity(Intent(this, ScreenViewerActivity::class.java))
+            feature == "切换控制端 / 被控端" -> showRoleChooser()
+            feature == "查看已连接设备画面" || feature == "远程点击与滑动" ||
+                feature == "返回 / 主页 / 多任务" ->
+                startActivity(Intent(this, ScreenViewerActivity::class.java))
+            feature == "安全与权限设置" -> showInformation(
+                feature,
+                "远程触控需要在被控手机上由用户主动启用 PhoneBridge 无障碍服务；屏幕共享需要每次由被控手机确认 Android 系统授权。两台设备先通过配对密钥完成身份验证，再建立 AES-GCM 加密会话。关闭无障碍服务或停止屏幕采集不会影响手机原有系统操作。"
+            )
             feature == "内屏投射到外屏" -> showCoverProjectionChooser()
             feature == "开启被控手机远程触控权限" -> startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             feature == "请求屏幕共享授权" -> requestProjection()
@@ -206,12 +213,38 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showPeerDiscovery() {
+    private fun showRoleChooser() {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text("切换控制端 / 被控端", 22f, true))
+        root.addView(text(
+            "PhoneBridge 不需要固定角色。同一台手机可以作为被控端等待连接，也可以作为控制端连接另一台手机。请选择本机这次要执行的角色。",
+            14f, false
+        ).apply { setPadding(0, dp(8), 0, dp(14)) })
+        root.addView(Button(this).apply {
+            text = "本机作为被控端（让另一台手机查看和操作本机）"
+            isAllCaps = false
+            setOnClickListener { showPeerDiscovery("host") }
+        })
+        root.addView(Button(this).apply {
+            text = "本机作为控制端（连接并操作另一台手机）"
+            isAllCaps = false
+            setOnClickListener { showPeerDiscovery("client") }
+        })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    private fun showPeerDiscovery(roleHint: String? = null) {
         root = baseLayout()
         addBackButton()
         root.addView(text("扫描局域网设备", 22f, true))
         root.addView(text("搜索同一 Wi-Fi / 局域网内正在广播 PhoneBridge 服务的设备。发现设备不等于已完成配对。", 14f, false))
-        peerStatus = text("尚未开始扫描", 14f, false).also { root.addView(it) }
+        val initialStatus = when (roleHint) {
+            "host" -> "本机角色：被控端。点击“让本机可被发现”启动安全配对服务，再把配对密钥、IP 和端口提供给控制端。"
+            "client" -> "本机角色：控制端。点击“开始扫描”发现设备，或手动输入对方 IP、端口和配对密钥连接。"
+            else -> "尚未开始扫描"
+        }
+        peerStatus = text(initialStatus, 14f, false).also { root.addView(it) }
         val pairingCodeView = text("本机配对密钥：尚未生成", 14f, false).apply {
             setPadding(0, dp(8), 0, dp(8))
         }
@@ -601,6 +634,7 @@ class MainActivity : Activity() {
 
     private fun externalDisplayExplanation(feature: String): String = when (feature) {
         "显示设备检测" -> "正在读取系统可见的显示信息。是否能把内屏内容投射到外屏，取决于手机厂商的显示路由、外接显示接口和系统策略。"
+        "手势和灵敏度" -> "当前镜像触控支持按画面比例映射的单指点击、拖动、滑动和长按；相对鼠标指针、独立灵敏度调节和完整多指手势尚未实现。"
         "无可用内屏时使用外屏" -> "这是目标能力，但普通应用无法保证在内屏损坏时接管系统启动界面或自动迁移所有系统窗口；需要结合具体机型验证厂商支持。"
         else -> "此能力需要系统显示路由或厂商专用接口。当前先明确设备限制，不会伪称普通应用已能强制切换显示或注入触控。"
     }
