@@ -35,10 +35,7 @@ class ExternalDesktopActivity : Activity() {
         }
 
         override fun onDisplayRemoved(displayId: Int) {
-            if (displayId == desktopDisplayId) {
-                status.text = "外接显示器已断开。桌面已停止，重新连接后可从屏幕工作模式启动。"
-                finish()
-            }
+            if (displayId == desktopDisplayId) stopForMissingDisplay()
         }
 
         override fun onDisplayChanged(displayId: Int) {
@@ -78,7 +75,7 @@ class ExternalDesktopActivity : Activity() {
         if (!::status.isInitialized || desktopDisplayId == Display.DEFAULT_DISPLAY) return
         val display = displayManager?.getDisplay(desktopDisplayId)
         if (display == null) {
-            status.text = "外接显示器不可用。"
+            stopForMissingDisplay()
             return
         }
         val metrics = DisplayMetrics()
@@ -220,8 +217,12 @@ class ExternalDesktopActivity : Activity() {
     }
 
     private fun launchOnDesktop(intent: Intent) {
-        if (desktopDisplayId == 0) {
+        if (desktopDisplayId == Display.DEFAULT_DISPLAY) {
             status.text = "桌面没有运行在外接显示器上。"
+            return
+        }
+        if (displayManager?.getDisplay(desktopDisplayId) == null) {
+            stopForMissingDisplay()
             return
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -230,6 +231,13 @@ class ExternalDesktopActivity : Activity() {
         } catch (error: Exception) {
             status.text = "系统拒绝在外接屏启动此应用：${error.localizedMessage ?: "设备多窗口策略限制"}"
         }
+    }
+
+    private fun stopForMissingDisplay() {
+        if (::status.isInitialized) {
+            status.text = "外接显示器已断开。桌面已停止，重新连接后可从屏幕工作模式启动。"
+        }
+        if (!isFinishing) finish()
     }
 
     private fun updateDesktopDensity() {
