@@ -221,6 +221,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             if (activeMirror != null) return "旧镜像尚未完成清理，已停止本次附着：" + previousCleanup;
             Object mirror = null;
             boolean adopted = false;
+            boolean transactionPresented = false;
             try {
                 Class<?> sc = Class.forName("android.view.SurfaceControl");
                 java.lang.reflect.Constructor<?> ctor = sc.getDeclaredConstructor();
@@ -255,7 +256,6 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     Method setScale = txClass.getMethod("setScale", sc, float.class, float.class);
                     Method setPosition = txClass.getMethod("setPosition", sc, float.class, float.class);
                     Method show = txClass.getMethod("show", sc);
-                    Method apply = txClass.getMethod("apply");
                     float scale = Math.min(hostWidth / (float) sourceWidth, hostHeight / (float) sourceHeight);
                     float x = (hostWidth - sourceWidth * scale) / 2f;
                     float y = (hostHeight - sourceHeight * scale) / 2f;
@@ -264,7 +264,16 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     setScale.invoke(tx, mirror, scale, scale);
                     setPosition.invoke(tx, mirror, x, y);
                     show.invoke(tx, mirror);
-                    apply.invoke(tx);
+                    // API 35 adds a completion callback that SurfaceControl documents
+                    // as firing when this transaction is presented. Keep older Android
+                    // versions working, but never describe their apply() return as proof
+                    // that the compositor has presented the mirror layer.
+                    int presentation = applyAndAwaitPresentation(txClass, tx);
+                    if (presentation < 0) {
+                        String cleanup = detachLocked();
+                        return "镜像事务已提交，但 2.5 秒内未收到 SurfaceFlinger 呈现确认；未确认附着，清理结果：" + cleanup;
+                    }
+                    transactionPresented = presentation > 0;
                 } finally {
                     transactionClosed = closeTransaction(txClass, tx);
                 }
@@ -281,7 +290,9 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     String cleanup = detachLocked();
                     return "镜像事务已提交，但镜像层或外屏 Surface 随后失效；未确认附着，清理结果：" + cleanup;
                 }
-                return "系统画面镜像已附着；原比例显示，留白区域可放快捷操作。";
+                return transactionPresented
+                        ? "系统画面镜像已附着；SurfaceFlinger 已回报镜像层事务呈现，原比例显示，留白区域可放快捷操作。"
+                        : "系统画面镜像已附着；当前 Android 版本未提供可用的事务呈现回调，尚未确认实际呈现，原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
                 Log.e(TAG, "attach mirror failed", cause);
@@ -377,6 +388,32 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
         surfaceControlClass.getMethod("release").invoke(mirror);
     }
+    /**
+     * Returns 1 when SurfaceFlinger reports the transaction presented, 0 when the
+     * platform lacks the API, and -1 when the callback does not arrive in time.
+     * A committed callback is intentionally not substituted: committed != presented.
+     */
+    private int applyAndAwaitPresentation(Class<?> transactionClass, Object transaction) throws Exception {
+        Method apply = transactionClass.getMethod("apply");
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            apply.invoke(transaction);
+            return 0;
+        }
+        java.util.concurrent.CountDownLatch presented = new java.util.concurrent.CountDownLatch(1);
+        try {
+            Method completed = transactionClass.getMethod("addTransactionCompletedListener",
+                    java.util.concurrent.Executor.class, java.util.function.Consumer.class);
+            java.util.function.Consumer<Object> listener = stats -> presented.countDown();
+            completed.invoke(transaction, (java.util.concurrent.Executor) Runnable::run, listener);
+        } catch (NoSuchMethodException unavailable) {
+            Log.w(TAG, "Transaction presentation callback is unavailable on this platform", unavailable);
+            apply.invoke(transaction);
+            return 0;
+        }
+        apply.invoke(transaction);
+        return presented.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) ? 1 : -1;
+    }
+
     private boolean closeTransaction(Class<?> txClass, Object transaction) {
         try {
             txClass.getMethod("close").invoke(transaction);
