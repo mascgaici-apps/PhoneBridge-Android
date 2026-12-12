@@ -62,13 +62,13 @@ public class CoverMirrorActivity extends Activity {
                 thread.setDaemon(true);
                 return thread;
             });
-    private int surfaceGeneration;
+    private volatile int surfaceGeneration;
     private SurfaceView surface;
     private LinearLayout mirrorRoot;
     private TextView status;
     private boolean isCoverHost;
     private boolean fixedFoldedLaunch;
-    private boolean surfaceReady;
+    private volatile boolean surfaceReady;
     private float downX, downY;
     private float maxTouchDistance;
     private int touchSlop;
@@ -505,6 +505,11 @@ public class CoverMirrorActivity extends Activity {
                 || sourceW <= 0 || sourceH <= 0) return;
         try {
             mirrorQueue.execute(() -> {
+                // A queued attach from a replaced Activity must never run after the
+                // replacement host has become active. If an old attach is already in
+                // progress, the new host's later queue item will replace it in order.
+                if (activeHost.get() != this || generation != surfaceGeneration
+                        || !surfaceReady || service != bridge) return;
                 try {
                     String result = service.attachCoverSurface(host, hostWidth, hostHeight, sourceW, sourceH);
                     main.post(() -> {
