@@ -132,7 +132,12 @@ public class CoverMirrorActivity extends Activity {
     private final Runnable refreshMirror = () -> attachWhenReady();
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) {
-            if (isDestroyed() || !isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+            // A launch Intent can mark this Activity as the cover host before
+            // Android finishes assigning its secondary Display. In that window
+            // hostDisplayId may still be DEFAULT_DISPLAY (0), not INVALID_DISPLAY.
+            // Treat both values as unresolved so a late display enumeration can
+            // recover the host instead of leaving it permanently on the default.
+            if (isDestroyed() || !isCoverHost || hostDisplayId > Display.DEFAULT_DISPLAY) return;
             // A later removal/re-add invalidates every retry from this generation.
             final int recoveryGeneration = ++displayRecoveryGeneration;
             main.post(() -> recoverCoverDisplay(recoveryGeneration, 0));
