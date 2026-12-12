@@ -120,8 +120,50 @@ public class CoverMirrorActivity extends Activity {
     };
     private final Runnable refreshMirror = () -> attachWhenReady();
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
-        @Override public void onDisplayAdded(int displayId) { }
-        @Override public void onDisplayRemoved(int displayId) { if (isCoverHost && displayId == hostDisplayId) finish(); }
+        @Override public void onDisplayAdded(int displayId) {
+            if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+            // A Flex Window can return with a different logical Display ID after
+            // disconnect/reconnect. Rediscover it instead of retrying the stale ID.
+            main.post(() -> {
+                if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+                int recoveredDisplayId = findCoverDisplayId();
+                if (recoveredDisplayId <= 0) return;
+                hostDisplayId = recoveredDisplayId;
+                updateStatus("检测到外屏重新连接，正在恢复镜像窗口……");
+                ICoverMirrorService service = bridge;
+                if (service == null) {
+                    scheduleReconnect(500L);
+                    return;
+                }
+                new Thread(() -> {
+                    try {
+                        String result = service.startCoverMirror(recoveredDisplayId);
+                        main.post(() -> {
+                            if (isCoverHost && hostDisplayId == recoveredDisplayId) {
+                                updateStatus(result);
+                                if (result != null && result.startsWith("已请求")) {
+                                    main.removeCallbacks(refreshMirror);
+                                    main.postDelayed(refreshMirror, 350L);
+                                }
+                            }
+                        });
+                    } catch (Exception error) {
+                        main.post(() -> updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage()));
+                    }
+                }, "PhoneBridge-cover-display-recovery").start();
+            });
+        }
+        @Override public void onDisplayRemoved(int displayId) {
+            if (!isCoverHost || displayId != hostDisplayId) return;
+            // Do not finish immediately: the cover panel may re-enumerate under a
+            // different logical ID. Keep listening and wait for onDisplayAdded.
+            hostDisplayId = Display.INVALID_DISPLAY;
+            mirrorGeometryReady = false;
+            surfaceReady = false;
+            surfaceGeneration++;
+            main.removeCallbacks(refreshMirror);
+            updateStatus("外屏暂时断开，正在等待系统重新识别外屏……");
+        }
         @Override public void onDisplayChanged(int displayId) {
             if (isCoverHost && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
                 mirrorGeometryReady = false;
