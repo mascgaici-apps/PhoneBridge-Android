@@ -89,6 +89,8 @@ public class CoverMirrorActivity extends Activity {
     private int attachedHostWidth, attachedHostHeight;
     private boolean mirrorGeometryReady;
     private int hostDisplayId = Display.INVALID_DISPLAY;
+    // Display ID discovered while Shizuku is reconnecting; consumed once the service returns.
+    private volatile int pendingCoverDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
     private boolean hostResumed;
     private boolean displayListenerRegistered;
@@ -129,12 +131,14 @@ public class CoverMirrorActivity extends Activity {
                 int recoveredDisplayId = findCoverDisplayId();
                 if (recoveredDisplayId <= 0) return;
                 hostDisplayId = recoveredDisplayId;
+                pendingCoverDisplayId = recoveredDisplayId;
                 updateStatus("检测到外屏重新连接，正在恢复镜像窗口……");
                 ICoverMirrorService service = bridge;
                 if (service == null) {
                     scheduleReconnect(500L);
                     return;
                 }
+                pendingCoverDisplayId = Display.INVALID_DISPLAY;
                 new Thread(() -> {
                     try {
                         String result = service.startCoverMirror(recoveredDisplayId);
@@ -362,7 +366,28 @@ public class CoverMirrorActivity extends Activity {
             launcherActionStarted = true;
             applyFixedFoldedState();
         } else if (isCoverHost) {
-            attachWhenReady();
+            int recoveredDisplayId = pendingCoverDisplayId;
+            if (recoveredDisplayId > 0) {
+                pendingCoverDisplayId = Display.INVALID_DISPLAY;
+                new Thread(() -> {
+                    try {
+                        String result = service.startCoverMirror(recoveredDisplayId);
+                        main.post(() -> {
+                            if (isCoverHost && hostDisplayId == recoveredDisplayId) {
+                                updateStatus(result);
+                                if (result != null && result.startsWith("已请求")) {
+                                    main.removeCallbacks(refreshMirror);
+                                    main.postDelayed(refreshMirror, 350L);
+                                }
+                            }
+                        });
+                    } catch (Exception error) {
+                        main.post(() -> updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage()));
+                    }
+                }, "PhoneBridge-cover-display-recovery").start();
+            } else {
+                attachWhenReady();
+            }
         } else {
             if (launcherActionStarted) return;
             launcherActionStarted = true;
