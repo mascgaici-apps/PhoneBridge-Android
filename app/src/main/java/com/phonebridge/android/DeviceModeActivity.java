@@ -31,13 +31,16 @@ public final class DeviceModeActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile ICoverMirrorService service;
     private boolean bindRequested;
+    private boolean userServiceBound;
     private boolean fixedFoldedNoInner;
     private String pendingMode;
     private TextView status;
 
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (isFinishing() || isDestroyed()) return;
             bindRequested = false;
+            userServiceBound = true;
             service = ICoverMirrorService.Stub.asInterface(binder);
             if (service == null) {
                 updateStatus("Shizuku 已连接，但系统状态服务不可用。");
@@ -49,8 +52,10 @@ public final class DeviceModeActivity extends Activity {
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
+            if (isFinishing() || isDestroyed()) return;
             service = null;
             bindRequested = false;
+            userServiceBound = false;
             updateStatus("系统状态服务连接已断开；返回页面或重新连接 Shizuku 后可重试。");
         }
     };
@@ -166,10 +171,12 @@ public final class DeviceModeActivity extends Activity {
                 return;
             }
             bindRequested = true;
+            userServiceBound = true;
             Shizuku.bindUserService(userServiceArgs(), connection);
             updateStatus("正在连接 One UI 设备状态服务……");
         } catch (Throwable failure) {
             bindRequested = false;
+            userServiceBound = false;
             updateStatus("Shizuku 连接失败：" + (failure.getMessage() == null ? "系统暂不可用" : failure.getMessage()));
         }
     }
@@ -250,6 +257,14 @@ public final class DeviceModeActivity extends Activity {
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
+        // Detach this Activity's callback without killing the shared shell UserService.
+        // The mirror host may still be using the same daemon service.
+        if (userServiceBound) {
+            userServiceBound = false;
+            try {
+                Shizuku.unbindUserService(userServiceArgs(), connection, false);
+            } catch (Throwable ignored) { }
+        }
         worker.shutdownNow();
         super.onDestroy();
     }

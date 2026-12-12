@@ -192,9 +192,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     /** Clears both runtime and base-state overrides; reboot also clears these volatile overrides. */
     @Override public String resetDeviceState() {
         synchronized (deviceStateLock) {
+            String previousDualState = keepDualMode ? keepDualStateId : null;
             stopKeepDualMode();
             String state = run("/system/bin/cmd", "device_state", "state", "reset");
-            if (!state.startsWith("exit=0")) return "ERROR: 恢复系统自动折叠状态失败：" + state;
+            if (!state.startsWith("exit=0")) {
+                if (previousDualState != null) startKeepDualMode(previousDualState);
+                return "ERROR: 恢复系统自动折叠状态失败：" + state;
+            }
             String baseState = run("/system/bin/cmd", "device_state", "base-state", "reset");
             if (!baseState.startsWith("exit=0")) {
                 return "ERROR: 运行时状态已重置，但基础状态重置失败：" + baseState;
