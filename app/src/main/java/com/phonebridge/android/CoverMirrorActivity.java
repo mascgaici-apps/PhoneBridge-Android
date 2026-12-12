@@ -513,7 +513,7 @@ public class CoverMirrorActivity extends Activity {
                 String finalResult = result;
                 main.post(() -> {
                     updateStatus(finalResult);
-                    if (finalResult.startsWith("已请求在外屏启动系统画面镜像窗口。")) {
+                    if (finalResult.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
                         main.postDelayed(CoverMirrorActivity.this::finish, 500L);
                     } else {
                         // Keep the launcher visible after a failed request so the
@@ -573,7 +573,7 @@ public class CoverMirrorActivity extends Activity {
                             : "未识别到 Flex Window 外屏；请查看显示设备诊断。";
                     main.post(() -> {
                         updateStatus(state + "\n" + launched);
-                        if (launched.startsWith("已请求在外屏启动系统画面镜像窗口。")) {
+                        if (launched.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
                             main.postDelayed(CoverMirrorActivity.this::finish, 500L);
                         } else {
                             // Keep the launcher visible when display discovery or Activity
