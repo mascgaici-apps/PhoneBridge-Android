@@ -335,10 +335,11 @@ public final class CoverMirrorActivity extends Activity {
         Display best = null; int bestScore = Integer.MIN_VALUE;
         for (Display candidate : manager.getDisplays()) {
             if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
-            // Do not mistake a compact virtual display (for example, a cast or
-            // app-created presentation) for the phone's physical Flex Window.
+            // Do not mistake an external monitor for the phone's cover panel.
+            // Some vendors may expose a named Flex Window through a virtual display,
+            // so only reject unnamed virtual displays after checking the panel name.
             int displayType = candidate.getType();
-            if (displayType == Display.TYPE_EXTERNAL || displayType == Display.TYPE_VIRTUAL) continue;
+            if (displayType == Display.TYPE_EXTERNAL) continue;
             DisplayMetrics metrics = new DisplayMetrics(); candidate.getRealMetrics(metrics);
             if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) continue;
             float ratio = Math.max(metrics.widthPixels, metrics.heightPixels) / (float) Math.min(metrics.widthPixels, metrics.heightPixels);
@@ -346,6 +347,7 @@ public final class CoverMirrorActivity extends Activity {
             String name = candidate.getName() == null ? "" : candidate.getName().toLowerCase(java.util.Locale.ROOT);
             int score = Integer.MIN_VALUE;
             boolean namedCover = name.contains("cover") || name.contains("flex") || name.contains("sub display");
+            if (displayType == Display.TYPE_VIRTUAL && !namedCover) continue;
             boolean clearlyExternal = name.contains("hdmi") || name.contains("displayport") || name.contains("usb") || name.contains("wireless") || name.contains("cast");
             boolean compactSecondary = ratio <= 1.45f && area < primaryArea;
             if (namedCover && !clearlyExternal) score = 1000;
