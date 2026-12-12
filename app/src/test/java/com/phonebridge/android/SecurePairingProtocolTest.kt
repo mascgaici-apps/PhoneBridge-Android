@@ -169,7 +169,7 @@ class SecureSocketChannelTest {
         try {
             val serverTask = executor.submit<Boolean> {
                 server.accept().use { socket ->
-                    socket.getOutputStream().apply {
+                    java.io.DataOutputStream(socket.getOutputStream()).apply {
                         writeInt(16)
                         writeLong(0L)
                         write(ByteArray(16))
