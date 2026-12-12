@@ -216,6 +216,56 @@ class SecureSocketChannelTest {
         }
     }
 
+    @Test fun truncatedFrameHeaderClosesChannel() {
+        val server = ServerSocket(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val serverTask = executor.submit {
+                server.accept().use { socket ->
+                    socket.getOutputStream().write(byteArrayOf(0, 0))
+                    socket.getOutputStream().flush()
+                }
+            }
+            Socket("127.0.0.1", server.localPort).use { socket ->
+                SecureSocketChannel(socket, ByteArray(32) { 5 }, false).use { channel ->
+                    try { channel.readMessage(); throw AssertionError("Truncated header was accepted") }
+                    catch (_: java.io.EOFException) { assertEquals(true, socket.isClosed) }
+                }
+            }
+            serverTask.get(5, TimeUnit.SECONDS)
+        } finally {
+            server.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun truncatedFrameBodyClosesChannel() {
+        val server = ServerSocket(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val serverTask = executor.submit {
+                server.accept().use { socket ->
+                    java.io.DataOutputStream(socket.getOutputStream()).apply {
+                        writeInt(32)
+                        writeLong(0L)
+                        write(ByteArray(8))
+                        flush()
+                    }
+                }
+            }
+            Socket("127.0.0.1", server.localPort).use { socket ->
+                SecureSocketChannel(socket, ByteArray(32) { 6 }, false).use { channel ->
+                    try { channel.readMessage(); throw AssertionError("Truncated body was accepted") }
+                    catch (_: java.io.EOFException) { assertEquals(true, socket.isClosed) }
+                }
+            }
+            serverTask.get(5, TimeUnit.SECONDS)
+        } finally {
+            server.close()
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun replayedFrameIsRejected() {
         val key = ByteArray(32) { 9 }
         val message = "one-time frame".toByteArray()

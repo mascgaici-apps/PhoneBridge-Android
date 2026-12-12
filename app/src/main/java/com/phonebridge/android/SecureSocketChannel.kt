@@ -32,49 +32,58 @@ class SecureSocketChannel(
 
     @Synchronized
     fun readMessage(): ByteArray {
-        val frameLength = input.readInt()
-        if (frameLength !in TAG_BYTES..(MAX_MESSAGE_BYTES + TAG_BYTES)) {
-            close()
-            throw SecurityException("Invalid encrypted frame length")
-        }
-        val counter = input.readLong()
-        if (counter != receiveCounter) {
-            close()
-            throw SecurityException("Out-of-order or replayed PhoneBridge frame")
-        }
-        val encrypted = ByteArray(frameLength)
-        input.readFully(encrypted)
-        val nonce = nonce(receiveDirection, counter)
-        val aad = aad(receiveDirection, counter)
-        val plain = try {
-            Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce))
-                updateAAD(aad)
-                doFinal(encrypted)
+        try {
+            val frameLength = input.readInt()
+            if (frameLength !in TAG_BYTES..(MAX_MESSAGE_BYTES + TAG_BYTES)) {
+                throw SecurityException("Invalid encrypted frame length")
             }
-        } catch (e: Exception) {
+            val counter = input.readLong()
+            if (counter != receiveCounter) {
+                throw SecurityException("Out-of-order or replayed PhoneBridge frame")
+            }
+            val encrypted = ByteArray(frameLength)
+            input.readFully(encrypted)
+            val nonce = nonce(receiveDirection, counter)
+            val aad = aad(receiveDirection, counter)
+            val plain = try {
+                Cipher.getInstance("AES/GCM/NoPadding").run {
+                    init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce))
+                    updateAAD(aad)
+                    doFinal(encrypted)
+                }
+            } catch (e: Exception) {
+                throw SecurityException("PhoneBridge frame authentication failed", e)
+            }
+            receiveCounter++
+            return plain
+        } catch (failure: Throwable) {
+            // EOF, truncated headers/bodies, malformed frames and authentication failures
+            // all terminate this session; never leave its key alive after a broken stream.
             close()
-            throw SecurityException("PhoneBridge frame authentication failed", e)
+            throw failure
         }
-        receiveCounter++
-        return plain
     }
 
     fun sendMessage(message: ByteArray) {
         require(message.size <= MAX_MESSAGE_BYTES) { "PhoneBridge message is too large" }
         synchronized(sendLock) {
-            check(!socket.isClosed) { "PhoneBridge channel is closed" }
-            val counter = sendCounter
-            val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
-                init(Cipher.ENCRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce(sendDirection, counter)))
-                updateAAD(aad(sendDirection, counter))
-                doFinal(message)
+            try {
+                check(!socket.isClosed) { "PhoneBridge channel is closed" }
+                val counter = sendCounter
+                val encrypted = Cipher.getInstance("AES/GCM/NoPadding").run {
+                    init(Cipher.ENCRYPT_MODE, secretKey(), GCMParameterSpec(128, nonce(sendDirection, counter)))
+                    updateAAD(aad(sendDirection, counter))
+                    doFinal(message)
+                }
+                output.writeInt(encrypted.size)
+                output.writeLong(counter)
+                output.write(encrypted)
+                output.flush()
+                sendCounter++
+            } catch (failure: Throwable) {
+                close()
+                throw failure
             }
-            output.writeInt(encrypted.size)
-            output.writeLong(counter)
-            output.write(encrypted)
-            output.flush()
-            sendCounter++
         }
     }
 
