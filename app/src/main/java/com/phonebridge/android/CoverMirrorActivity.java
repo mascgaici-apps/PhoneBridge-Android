@@ -114,7 +114,7 @@ public class CoverMirrorActivity extends Activity {
             if (bridge == null && hostResumed) {
                 long retryDelay = Math.min(30000L,
                         2000L << Math.min(4, Math.max(0, reconnectAttempts - 1)));
-                main.postDelayed(this, retryDelay);
+                scheduleReconnect(retryDelay);
             }
         }
     };
@@ -278,8 +278,18 @@ public class CoverMirrorActivity extends Activity {
                 .version(USER_SERVICE_VERSION);
     }
 
+    private void scheduleReconnect(long delayMs) {
+        if (!hostResumed || bridge != null) return;
+        main.removeCallbacks(reconnectService);
+        main.postDelayed(reconnectService, Math.max(250L, delayMs));
+    }
+
     private void bindUserService() {
-        if (!Shizuku.pingBinder()) { updateStatus("请先启动 Shizuku（无线调试配对后启动），再回来开启镜像。"); return; }
+        if (!Shizuku.pingBinder()) {
+            updateStatus("Shizuku 当前不可用；请启动无线调试并保持此页面，PhoneBridge 将自动重试连接。");
+            scheduleReconnect(2000L);
+            return;
+        }
         try {
             if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 Shizuku.requestPermission(REQUEST_SHIZUKU);
@@ -300,6 +310,7 @@ public class CoverMirrorActivity extends Activity {
         } catch (Throwable e) {
             bindRequested = false;
             updateStatus("Shizuku 连接失败：" + e.getMessage());
+            scheduleReconnect(2000L);
         }
     }
 
