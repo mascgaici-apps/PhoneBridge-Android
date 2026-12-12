@@ -2,6 +2,7 @@ package com.phonebridge.android;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.ServiceConnection;
@@ -106,8 +107,15 @@ public final class DeviceModeActivity extends Activity {
                 .getBoolean("fixed_folded_no_inner", false);
         pendingMode = intent.getStringExtra(EXTRA_REQUESTED_MODE);
         buildUi();
-        if (pendingMode != null && service != null) requestMode(pendingMode);
-        else if (service == null) bindUserService();
+        if (pendingMode != null && service != null) {
+            requestMode(pendingMode);
+        } else if (service == null) {
+            bindUserService();
+        } else {
+            updateStatus(fixedFoldedNoInner
+                    ? "Shizuku 已连接。当前固定折叠配置已禁用单内屏模式；可选择双屏、单外屏或交还 One UI 自动控制。"
+                    : "Shizuku 系统状态服务已连接。请选择工作模式，或检查 One UI 支持的设备状态。");
+        }
     }
 
     private Shizuku.UserServiceArgs userServiceArgs() {
