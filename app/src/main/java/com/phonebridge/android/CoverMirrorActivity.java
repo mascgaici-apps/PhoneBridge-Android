@@ -658,7 +658,10 @@ public class CoverMirrorActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) {
             newDisplayId = getDisplay().getDisplayId();
         }
-        if (newDisplayId != hostDisplayId) {
+        boolean displayChanged = newDisplayId != hostDisplayId;
+        boolean wasFixedFoldedLaunch = fixedFoldedLaunch;
+        fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
+        if (displayChanged) {
             hostDisplayId = newDisplayId;
             isCoverHost = newDisplayId != Display.DEFAULT_DISPLAY
                     || intent.getBooleanExtra("phonebridge_cover_host", false);
@@ -666,14 +669,28 @@ public class CoverMirrorActivity extends Activity {
             if (isCoverHost) {
                 updateCoverLayoutWeights();
                 readSourceSize();
-                main.removeCallbacks(refreshMirror);
-                main.post(refreshMirror);
             } else {
                 main.removeCallbacks(refreshMirror);
                 buildLauncherUi();
             }
         }
-        fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
+        if (isCoverHost) {
+            // Repeated launches can be delivered to this singleTask host instead of
+            // creating another Activity. Reattach even when the display ID is unchanged.
+            mirrorGeometryReady = false;
+            main.removeCallbacks(refreshMirror);
+            main.post(refreshMirror);
+        } else {
+            // The launcher is also singleTask. A second request may arrive as
+            // onNewIntent rather than onCreate, so explicitly restart the requested flow.
+            launcherActionStarted = false;
+            if (bridge != null) onMirrorServiceConnected();
+            else bindUserService();
+        }
+        if (fixedFoldedLaunch != wasFixedFoldedLaunch && !isCoverHost && bridge != null) {
+            launcherActionStarted = false;
+            onMirrorServiceConnected();
+        }
     }
 
     @Override protected void onResume() {
