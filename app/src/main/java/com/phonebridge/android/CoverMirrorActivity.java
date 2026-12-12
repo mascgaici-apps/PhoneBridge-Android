@@ -30,6 +30,7 @@ import android.widget.ScrollView;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.lang.ref.WeakReference;
 
 import rikka.shizuku.Shizuku;
 
@@ -40,6 +41,9 @@ public final class CoverMirrorActivity extends Activity {
     private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
     private static ICoverMirrorService bridge;
     private static boolean bindRequested;
+    // Shizuku keeps daemon UserServices alive beyond an Activity. A process-wide
+    // connection must therefore never capture an Activity strongly.
+    private static WeakReference<CoverMirrorActivity> activeHost = new WeakReference<>(null);
     private final Handler main = new Handler(Looper.getMainLooper());
     // Keep injected input ordered while never blocking the cover-screen UI thread.
     private final ThreadPoolExecutor inputQueue = new ThreadPoolExecutor(
@@ -60,9 +64,6 @@ public final class CoverMirrorActivity extends Activity {
     private LinearLayout mirrorRoot;
     private TextView status;
     private boolean isCoverHost;
-    // Track this Activity's Shizuku callback registration so destroyed Activities
-    // cannot remain retained by the process-wide UserService connection.
-    private boolean userServiceConnectionRegistered;
     private boolean fixedFoldedLaunch;
     private boolean surfaceReady;
     private float downX, downY;
@@ -93,38 +94,21 @@ public final class CoverMirrorActivity extends Activity {
         }
     };
 
-    private final ServiceConnection connection = new ServiceConnection() {
+    private static final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             bridge = ICoverMirrorService.Stub.asInterface(binder);
             bindRequested = false;
-            if (fixedFoldedLaunch) {
-                applyFixedFoldedState();
-            } else if (isCoverHost) attachWhenReady();
-            else {
-                ICoverMirrorService service = bridge;
-                new Thread(() -> {
-                    String result;
-                    try {
-                        int targetDisplay = findCoverDisplayId();
-                        result = targetDisplay > 0
-                                ? service.startCoverMirror(targetDisplay)
-                                : "未能识别 Flex Window 外屏；请检查显示器诊断。";
-                    } catch (Exception error) {
-                        result = "启动外屏镜像失败：" + error.getMessage();
-                    }
-                    String finalResult = result;
-                    main.post(() -> {
-                        updateStatus(finalResult);
-                        main.postDelayed(CoverMirrorActivity.this::finish, 500L);
-                    });
-                }, "PhoneBridge-cover-launch").start();
-            }
+            CoverMirrorActivity host = activeHost.get();
+            if (host != null) host.onMirrorServiceConnected();
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             bridge = null;
             bindRequested = false;
-            mirrorGeometryReady = false;
-            updateStatus("系统显示辅助服务连接已中断；返回此页面后会重新连接。");
+            CoverMirrorActivity host = activeHost.get();
+            if (host != null) {
+                host.mirrorGeometryReady = false;
+                host.updateStatus("系统显示辅助服务连接已中断；返回此页面后会重新连接。");
+            }
         }
     };
     private final Shizuku.OnBinderReceivedListener binderListener = () -> bindUserService();
@@ -138,6 +122,7 @@ public final class CoverMirrorActivity extends Activity {
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
         hostDisplayId = displayId;
+        activeHost = new WeakReference<>(this);
         fixedFoldedLaunch = getIntent().getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
@@ -165,14 +150,38 @@ public final class CoverMirrorActivity extends Activity {
             }
             if (bridge == null && !bindRequested) {
                 bindRequested = true;
-                userServiceConnectionRegistered = true;
                 Shizuku.bindUserService(userServiceArgs(), connection);
                 updateStatus("正在连接系统显示辅助服务……");
             } else if (bridge != null && isCoverHost) attachWhenReady();
         } catch (Throwable e) {
             bindRequested = false;
-            userServiceConnectionRegistered = false;
             updateStatus("Shizuku 连接失败：" + e.getMessage());
+        }
+    }
+
+    private void onMirrorServiceConnected() {
+        if (fixedFoldedLaunch) {
+            applyFixedFoldedState();
+        } else if (isCoverHost) {
+            attachWhenReady();
+        } else {
+            ICoverMirrorService service = bridge;
+            new Thread(() -> {
+                String result;
+                try {
+                    int targetDisplay = findCoverDisplayId();
+                    result = targetDisplay > 0
+                            ? service.startCoverMirror(targetDisplay)
+                            : "未能识别 Flex Window 外屏；请检查显示器诊断。";
+                } catch (Exception error) {
+                    result = "启动外屏镜像失败：" + error.getMessage();
+                }
+                String finalResult = result;
+                main.post(() -> {
+                    updateStatus(finalResult);
+                    main.postDelayed(CoverMirrorActivity.this::finish, 500L);
+                });
+            }, "PhoneBridge-cover-launch").start();
         }
     }
 
@@ -613,20 +622,9 @@ public final class CoverMirrorActivity extends Activity {
         }
         mirrorQueue.shutdown();
         inputQueue.shutdownNow();
-        if (userServiceConnectionRegistered) {
-            try {
-                // remove=false unregisters this Activity's callback but deliberately
-                // leaves the daemon UserService alive for the dual-display keep-alive.
-                Shizuku.unbindUserService(userServiceArgs(), connection, false);
-            } catch (Throwable error) {
-                Log.w("PhoneBridgeMirror", "Unable to unregister Shizuku callback", error);
-            }
-            userServiceConnectionRegistered = false;
-        }
-        // Never carry a Binder from a destroyed host into the next Activity instance;
-        // the next host will bind to the still-running daemon and receive a fresh callback.
-        bridge = null;
-        bindRequested = false;
+        // The static weak-host connection remains registered for the daemon UserService,
+        // but cannot retain this Activity. A replacement host can reuse its live Binder.
+        if (activeHost.get() == this) activeHost = new WeakReference<>(null);
         super.onDestroy();
     }
 }
