@@ -677,21 +677,35 @@ public class CoverMirrorActivity extends Activity {
             newDisplayId = getDisplay().getDisplayId();
         }
         boolean displayChanged = newDisplayId != hostDisplayId;
+        boolean wasCoverHost = isCoverHost;
         fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         if (displayChanged) {
             hostDisplayId = newDisplayId;
             isCoverHost = newDisplayId != Display.DEFAULT_DISPLAY
                     || intent.getBooleanExtra("phonebridge_cover_host", false);
             mirrorGeometryReady = false;
-            if (isCoverHost) {
-                updateCoverLayoutWeights();
-                readSourceSize();
-            } else {
+            if (isCoverHost && !wasCoverHost) {
+                // A singleTask launcher can be reused for a request targeted at the
+                // cover display. Rebuild the actual host UI; changing only the display
+                // ID would leave the launcher page without a Surface to mirror into.
+                buildMirrorUi();
+            } else if (!isCoverHost && wasCoverHost) {
                 main.removeCallbacks(refreshMirror);
                 buildLauncherUi();
+            } else if (isCoverHost) {
+                updateCoverLayoutWeights();
+                readSourceSize();
             }
         }
         if (isCoverHost) {
+            // Promote this instance to the current host even when Android reuses the
+            // launcher Activity across displays. Its queued attaches must get a fresh
+            // epoch so the previous launcher/host identity cannot invalidate them.
+            if (activeHost.get() != this || hostEpoch == 0 || activeHostEpoch != hostEpoch) {
+                hostEpoch = hostEpochCounter.incrementAndGet();
+                activeHost = new WeakReference<>(this);
+                activeHostEpoch = hostEpoch;
+            }
             // Repeated launches can be delivered to this singleTask host instead of
             // creating another Activity. Reattach even when the display ID is unchanged.
             mirrorGeometryReady = false;
