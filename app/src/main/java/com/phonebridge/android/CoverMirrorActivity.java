@@ -335,6 +335,10 @@ public final class CoverMirrorActivity extends Activity {
         Display best = null; int bestScore = Integer.MIN_VALUE;
         for (Display candidate : manager.getDisplays()) {
             if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+            // Do not mistake a compact virtual display (for example, a cast or
+            // app-created presentation) for the phone's physical Flex Window.
+            int displayType = candidate.getType();
+            if (displayType == Display.TYPE_EXTERNAL || displayType == Display.TYPE_VIRTUAL) continue;
             DisplayMetrics metrics = new DisplayMetrics(); candidate.getRealMetrics(metrics);
             if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) continue;
             float ratio = Math.max(metrics.widthPixels, metrics.heightPixels) / (float) Math.min(metrics.widthPixels, metrics.heightPixels);
