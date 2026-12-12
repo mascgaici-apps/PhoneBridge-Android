@@ -279,8 +279,16 @@ public final class CoverMirrorActivity extends Activity {
                     String launched = targetDisplay > 0
                             ? service.startCoverMirror(targetDisplay)
                             : "未识别到 Flex Window 外屏；请查看显示设备诊断。";
-                    main.post(() -> updateStatus(state + "\n" + launched));
-                    main.postDelayed(() -> finish(), 900L);
+                    main.post(() -> {
+                        updateStatus(state + "\n" + launched);
+                        if (launched.startsWith("已请求在外屏启动系统画面镜像窗口。")) {
+                            main.postDelayed(CoverMirrorActivity.this::finish, 500L);
+                        } else {
+                            // Keep the launcher visible when display discovery or Activity
+                            // launch fails; the user can inspect diagnostics and retry.
+                            launcherActionStarted = false;
+                        }
+                    });
                 }
             } catch (Exception error) {
                 main.post(() -> {
