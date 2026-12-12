@@ -41,8 +41,7 @@ object SecurePairingProtocol {
 
         val command = readUtfLine(input) ?: return null
         if (command != "PHONEBRIDGE_PAIR/1") return null
-        // Discovery probes read the banner but never submit a pairing command.
-        // Count only actual pairing attempts so repeated scans cannot exhaust the budget.
+        // Discovery probes never submit a pairing command and do not consume attempts.
         if (!onPairingAttempt()) return null
         val clientPublic = readSized(input) ?: return null
         val clientNonce = ByteArray(32)
@@ -55,7 +54,6 @@ object SecurePairingProtocol {
         val token = decodeCode(pairingCode) ?: return null
         try {
             val hostProof = hmac(token, "host".toByteArray() + transcript)
-
             writeSized(output, hostPublic)
             output.write(hostNonce)
             output.write(hostProof)
@@ -98,7 +96,14 @@ object SecurePairingProtocol {
             val hostProof = ByteArray(32)
             if (!readFully(input, hostNonce) || !readFully(input, hostProof)) return null
             val transcript = transcript(clientPublic, hostPublic, clientNonce, hostNonce)
-            if (!MessageDigest.isEqual(hostProof, hmac(token, "host".toByteArray() + transcript))) return null
+            if (!MessageDigest.isEqual(hostProof, hmac(token, "host".toByteArray() + transcript))) {
+                // Send an explicit invalid proof so the server can reject promptly
+                // instead of waiting for its socket timeout after a bad pairing code.
+                output.write(ByteArray(32))
+                output.flush()
+                input.read()
+                return null
+            }
 
             val clientProof = hmac(token, "client".toByteArray() + transcript)
             output.write(clientProof)
