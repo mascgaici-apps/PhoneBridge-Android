@@ -212,7 +212,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
         synchronized (lock) {
-            if (host == null || (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && !host.isValid())) return "外屏 Surface 无效";
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+                return "系统画面镜像需要 Android 10（API 29）或更高版本；未尝试附着。";
+            }
+            if (host == null || !isSurfaceControlValid(host)) return "外屏 Surface 无效";
             if (hostWidth <= 0 || hostHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return "显示尺寸无效";
             String previousCleanup = detachLocked();
             if (activeMirror != null) return "旧镜像尚未完成清理，已停止本次附着：" + previousCleanup;
@@ -267,8 +270,8 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 // Transaction.apply() returning is not enough to publish a usable
                 // attachment: SurfaceView can be torn down while the transaction is
                 // being submitted. Recheck both native handles before reporting success.
-                boolean mirrorStillValid = (Boolean) sc.getMethod("isValid").invoke(mirror);
-                boolean hostStillValid = host.isValid();
+                boolean mirrorStillValid = isSurfaceControlValid(mirror);
+                boolean hostStillValid = isSurfaceControlValid(host);
                 if (!mirrorStillValid || !hostStillValid) {
                     String cleanup = detachLocked();
                     return "镜像事务已提交，但镜像层或外屏 Surface 随后失效；未确认附着，清理结果：" + cleanup;
@@ -346,6 +349,14 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         activeMirrorRemoved = false;
         return "镜像已停止";
     }
+    /** SurfaceControl.isValid() is a public API from API 29; keep the minSdk 26
+     * build lint-clean while using reflection consistently with the hidden mirror API. */
+    private boolean isSurfaceControlValid(Object surfaceControl) throws Exception {
+        if (surfaceControl == null) return false;
+        Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
+        return (Boolean) surfaceControlClass.getMethod("isValid").invoke(surfaceControl);
+    }
+
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
         surfaceControlClass.getMethod("release").invoke(mirror);
     }
