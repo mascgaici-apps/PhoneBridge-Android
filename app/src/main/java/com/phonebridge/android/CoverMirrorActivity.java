@@ -346,7 +346,8 @@ public final class CoverMirrorActivity extends Activity {
             boolean namedCover = name.contains("cover") || name.contains("flex") || name.contains("sub display");
             boolean clearlyExternal = name.contains("hdmi") || name.contains("displayport")
                     || name.contains("usb") || name.contains("wireless")
-                    || name.contains("cast") || name.contains("external");
+                    || name.contains("cast") || name.contains("external")
+                    || name.contains("virtual") || name.contains("overlay");
             boolean compactSecondary = ratio <= 1.45f && area < primaryArea;
             if (namedCover && !clearlyExternal) score = 1000;
             else if (!clearlyExternal && compactSecondary) score = 100 - (int) (ratio * 10);

@@ -374,6 +374,7 @@ class MainActivity : Activity() {
         root.addView(Button(this).apply {
             text = "启动原生系统画面投射"
             isAllCaps = false
+            isEnabled = coverDisplays.isNotEmpty()
             setOnClickListener { startActivity(Intent(this@MainActivity, CoverMirrorActivity::class.java)) }
         })
 
