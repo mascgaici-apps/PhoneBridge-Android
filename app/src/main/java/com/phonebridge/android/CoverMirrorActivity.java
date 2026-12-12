@@ -426,23 +426,47 @@ public class CoverMirrorActivity extends Activity {
             }
             int recoveredDisplayId = pendingCoverDisplayId;
             if (recoveredDisplayId > 0) {
+                final int recoveryGeneration = displayRecoveryGeneration;
                 pendingCoverDisplayId = Display.INVALID_DISPLAY;
-                new Thread(() -> {
-                    try {
-                        String result = service.startCoverMirror(recoveredDisplayId);
-                        main.post(() -> {
-                            if (isCoverHost && hostDisplayId == recoveredDisplayId) {
-                                updateStatus(result);
-                                if (result != null && result.startsWith("已请求")) {
-                                    main.removeCallbacks(refreshMirror);
-                                    main.postDelayed(refreshMirror, 350L);
+                try {
+                    // Reconnect recovery must share the same queue as display-removal
+                    // cleanup and Surface attachment; a separate Thread could overtake
+                    // a pending detach and leave the new host with a stale mirror layer.
+                    mirrorQueue.execute(() -> {
+                        if (activeHost.get() != CoverMirrorActivity.this
+                                || activeHostEpoch != hostEpoch
+                                || recoveryGeneration != displayRecoveryGeneration
+                                || hostDisplayId != recoveredDisplayId) return;
+                        try {
+                            String result = service.startCoverMirror(recoveredDisplayId);
+                            main.post(() -> {
+                                if (isCoverHost && activeHost.get() == CoverMirrorActivity.this
+                                        && recoveryGeneration == displayRecoveryGeneration
+                                        && hostDisplayId == recoveredDisplayId) {
+                                    updateStatus(result);
+                                    if (result != null && result.startsWith("已请求")) {
+                                        main.removeCallbacks(refreshMirror);
+                                        main.postDelayed(refreshMirror, 350L);
+                                    }
                                 }
-                            }
-                        });
-                    } catch (Exception error) {
-                        main.post(() -> updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage()));
-                    }
-                }, "PhoneBridge-cover-display-recovery").start();
+                            });
+                        } catch (Exception error) {
+                            main.post(() -> {
+                                if (recoveryGeneration == displayRecoveryGeneration
+                                        && isCoverHost && hostDisplayId == recoveredDisplayId) {
+                                    pendingCoverDisplayId = recoveredDisplayId;
+                                    updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage());
+                                    scheduleReconnect(1000L);
+                                }
+                            });
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                    pendingCoverDisplayId = recoveredDisplayId;
+                    updateStatus("外屏已重新出现，但恢复任务未能排队；正在重试……");
+                    scheduleReconnect(1000L);
+                    Log.w("PhoneBridgeMirror", "Mirror queue rejected reconnect recovery", rejected);
+                }
             } else {
                 attachWhenReady();
             }
@@ -736,7 +760,8 @@ public class CoverMirrorActivity extends Activity {
     }
 
     private void attachWhenReady() {
-        if (!isCoverHost || !surfaceReady || surface == null || bridge == null
+        if (!isCoverHost || hostDisplayId == Display.INVALID_DISPLAY
+                || !surfaceReady || surface == null || bridge == null
                 || android.os.Build.VERSION.SDK_INT < 29) return;
         mirrorGeometryReady = false;
         readSourceSize();
