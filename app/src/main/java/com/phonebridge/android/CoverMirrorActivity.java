@@ -362,18 +362,14 @@ public class CoverMirrorActivity extends Activity {
                 attachWhenReady();
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                // Do not detach the process-wide mirror here. During Activity recreation,
+                // the replacement host may already be attaching a new Surface on its own
+                // executor; a late detach from this old Activity could remove that new layer.
+                // A replacement attach atomically replaces the previous layer in the
+                // UserService. A real user exit is cleaned up from onDestroy() instead.
                 surfaceReady = false;
                 surfaceGeneration++;
                 mirrorGeometryReady = false;
-                ICoverMirrorService service = bridge;
-                if (service != null) {
-                    try {
-                        mirrorQueue.execute(() -> {
-                            try { service.detachCoverSurface(); }
-                            catch (Exception error) { Log.w("PhoneBridgeMirror", "Surface detach failed", error); }
-                        });
-                    } catch (java.util.concurrent.RejectedExecutionException ignored) { }
-                }
             }
         });
         surface.setOnTouchListener((view, event) -> handleTouch(event));
