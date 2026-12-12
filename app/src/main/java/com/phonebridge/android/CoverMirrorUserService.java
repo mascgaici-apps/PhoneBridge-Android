@@ -265,8 +265,18 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 Log.e(TAG, "attach mirror failed", cause);
                 if (adopted) detachLocked();
                 else if (mirror != null) {
-                    try { releaseMirror(Class.forName("android.view.SurfaceControl"), mirror); }
-                    catch (Throwable releaseError) { Log.w(TAG, "Unable to release unadopted mirror", releaseError); }
+                    try {
+                        releaseMirror(Class.forName("android.view.SurfaceControl"), mirror);
+                    } catch (Throwable releaseError) {
+                        // mirrorDisplay() may have thrown after the framework began
+                        // creating the compositor layer. If local release also fails,
+                        // retain the handle and conservatively attempt compositor removal
+                        // on the next detach/attach instead of abandoning the resource.
+                        activeMirror = mirror;
+                        activeMirrorRemoved = false;
+                        adopted = true;
+                        Log.w(TAG, "Unable to release unadopted mirror; retaining handle for cleanup retry", releaseError);
+                    }
                 }
                 return "镜像附着失败：" + cause.getClass().getSimpleName() + ": " + cause.getMessage();
             }
