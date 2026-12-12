@@ -366,6 +366,8 @@ class MainActivity : Activity() {
             14f, false
         ).apply { setPadding(0, dp(8), 0, dp(14)) })
 
+        val coverDisplays = findCoverProjectionDisplays()
+
         root.addView(text("模式一：原生系统画面", 17f, true))
         root.addView(text(
             "将默认逻辑屏幕（Display 0）的当前画面等比例镜像到外屏，保留原有 Android 系统界面和应用外观。需要 Shizuku 授权；外屏触控通过坐标映射尝试转发到逻辑屏幕。",
@@ -383,8 +385,6 @@ class MainActivity : Activity() {
             "在 Flex Window 上直接显示 PhoneBridge 桌面、应用列表和任务栏。桌面按外屏自己的分辨率与密度排版，不把原内屏长条画面拉伸成方形。兼容应用会尝试在外屏启动；是否允许由 One UI 的显示与多窗口策略决定。",
             13f, false
         ).apply { setPadding(0, dp(5), 0, dp(8)) })
-
-        val coverDisplays = findCoverProjectionDisplays()
         if (coverDisplays.isEmpty()) {
             root.addView(text(
                 "目前没有可靠识别到 Flex Window 显示器，因此暂时不能安全地把桌面指定到外屏。请先查看“显示设备检测”；不要把 USB-C 便携屏误选为手机外屏。",
