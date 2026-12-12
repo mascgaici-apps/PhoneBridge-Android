@@ -335,6 +335,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 sc = Class.forName("android.view.SurfaceControl");
                 txClass = Class.forName("android.view.SurfaceControl$Transaction");
                 tx = txClass.getDeclaredConstructor().newInstance();
+                clearTrustedPresentationCallback(txClass, tx, sc, mirror);
                 txClass.getMethod("remove", sc).invoke(tx, mirror);
                 txClass.getMethod("apply").invoke(tx);
                 // Remember the compositor removal separately from Java resource release.
@@ -421,6 +422,23 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         }
         apply.invoke(transaction);
         return presented.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) ? 1 : -1;
+    }
+
+    /**
+     * The presentation listener belongs to the mirrored layer, not to the
+     * Activity. Clear it before removing that layer when the platform supports
+     * the API (Android 14+); failure to clear must never block compositor cleanup.
+     */
+    private void clearTrustedPresentationCallback(Class<?> txClass, Object transaction,
+            Class<?> surfaceControlClass, Object mirror) {
+        try {
+            txClass.getMethod("clearTrustedPresentationCallback", surfaceControlClass)
+                    .invoke(transaction, mirror);
+        } catch (NoSuchMethodException unavailable) {
+            // Older Android releases do not expose trusted-presentation callbacks.
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to clear trusted-presentation callback; continuing mirror cleanup", error);
+        }
     }
 
     private boolean closeTransaction(Class<?> txClass, Object transaction) {
