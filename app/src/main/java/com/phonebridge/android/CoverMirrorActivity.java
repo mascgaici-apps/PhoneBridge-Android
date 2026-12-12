@@ -421,20 +421,20 @@ public class CoverMirrorActivity extends Activity {
         if (service == null) return;
         final int token = coverLaunchToken;
         final int actualDisplayId = hostDisplayId;
-        try {
-            mirrorQueue.execute(() -> {
-                if (activeHost.get() != CoverMirrorActivity.this
-                        || activeHostEpoch != hostEpoch || token != coverLaunchToken) return;
-                try {
-                    String report = service.reportHostDisplay(token, actualDisplayId);
-                    Log.i("PhoneBridgeMirror", "Host display report: " + report);
-                } catch (Exception error) {
-                    Log.w("PhoneBridgeMirror", "Unable to report actual host display", error);
-                }
-            });
-        } catch (java.util.concurrent.RejectedExecutionException rejected) {
-            Log.w("PhoneBridgeMirror", "Mirror queue rejected host display report", rejected);
-        }
+        // Do not use mirrorQueue here: startCoverMirror may be waiting for this
+        // very report while a recovery request occupies that queue.
+        Thread reporter = new Thread(() -> {
+            if (activeHost.get() != CoverMirrorActivity.this
+                    || activeHostEpoch != hostEpoch || token != coverLaunchToken) return;
+            try {
+                String report = service.reportHostDisplay(token, actualDisplayId);
+                Log.i("PhoneBridgeMirror", "Host display report: " + report);
+            } catch (Exception error) {
+                Log.w("PhoneBridgeMirror", "Unable to report actual host display", error);
+            }
+        }, "PhoneBridge-host-display-report");
+        reporter.setDaemon(true);
+        reporter.start();
     }
 
     private void onMirrorServiceConnected() {
