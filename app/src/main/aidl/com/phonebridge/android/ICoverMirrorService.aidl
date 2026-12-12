@@ -4,6 +4,7 @@ import android.view.SurfaceControl;
 
 interface ICoverMirrorService {
     String startCoverMirror(int displayId);
+    String reportHostDisplay(int launchToken, int actualDisplayId);
     String getDeviceStateStatus();
     String setDeviceState(String mode);
     String resetDeviceState();

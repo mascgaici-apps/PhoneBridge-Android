@@ -91,6 +91,7 @@ public class CoverMirrorActivity extends Activity {
     private int hostDisplayId = Display.INVALID_DISPLAY;
     // Display ID discovered while Shizuku is reconnecting; consumed once the service returns.
     private volatile int pendingCoverDisplayId = Display.INVALID_DISPLAY;
+    private int coverLaunchToken;
     // Invalidates delayed display-recovery work when a panel disappears or is re-added.
     private volatile int displayRecoveryGeneration;
     private boolean downInsideImage;
@@ -351,6 +352,7 @@ public class CoverMirrorActivity extends Activity {
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
         hostDisplayId = displayId;
+        coverLaunchToken = getIntent().getIntExtra("phonebridge_launch_token", 0);
         fixedFoldedLaunch = getIntent().getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
         if (isCoverHost) {
@@ -413,7 +415,30 @@ public class CoverMirrorActivity extends Activity {
         }
     }
 
+    private void reportActualHostDisplay() {
+        if (!isCoverHost || coverLaunchToken <= 0) return;
+        ICoverMirrorService service = bridge;
+        if (service == null) return;
+        final int token = coverLaunchToken;
+        final int actualDisplayId = hostDisplayId;
+        try {
+            mirrorQueue.execute(() -> {
+                if (activeHost.get() != CoverMirrorActivity.this
+                        || activeHostEpoch != hostEpoch || token != coverLaunchToken) return;
+                try {
+                    String report = service.reportHostDisplay(token, actualDisplayId);
+                    Log.i("PhoneBridgeMirror", "Host display report: " + report);
+                } catch (Exception error) {
+                    Log.w("PhoneBridgeMirror", "Unable to report actual host display", error);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            Log.w("PhoneBridgeMirror", "Mirror queue rejected host display report", rejected);
+        }
+    }
+
     private void onMirrorServiceConnected() {
+        reportActualHostDisplay();
         if (fixedFoldedLaunch) {
             if (launcherActionStarted) return;
             launcherActionStarted = true;
@@ -954,6 +979,7 @@ public class CoverMirrorActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        coverLaunchToken = intent.getIntExtra("phonebridge_launch_token", coverLaunchToken);
         int newDisplayId = Display.DEFAULT_DISPLAY;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) {
             newDisplayId = getDisplay().getDisplayId();

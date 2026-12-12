@@ -21,6 +21,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private volatile boolean keepDualMode;
     private volatile String keepDualStateId;
     private volatile int lastCoverDisplayId = -1;
+    private final java.util.concurrent.atomic.AtomicInteger coverLaunchTokens = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile int activeCoverLaunchToken;
+    private volatile int reportedCoverLaunchToken;
+    private volatile int reportedCoverDisplayId = -1;
     private Thread keepDualThread;
 
     public CoverMirrorUserService() { }
@@ -28,17 +32,56 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String startCoverMirror(int displayId) {
         if (displayId <= 0) return "未找到可用的外屏 Display ID";
         lastCoverDisplayId = displayId;
+        final int launchToken = coverLaunchTokens.incrementAndGet();
+        activeCoverLaunchToken = launchToken;
+        reportedCoverLaunchToken = 0;
+        reportedCoverDisplayId = -1;
         String enabled = run("/system/bin/cmd", "display", "enable-display", Integer.toString(displayId));
         if (!enabled.startsWith("exit=0")) return "外屏启用失败：" + enabled;
-        try { Thread.sleep(250L); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId), "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
+        try { Thread.sleep(250L); }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "外屏启动等待被中断；未确认镜像窗口状态。";
+        }
+        String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId),
+                "--ei", "phonebridge_launch_token", Integer.toString(launchToken),
+                "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
         if (!launched.startsWith("exit=0")
                 || launched.contains("Error:")
                 || launched.contains("Exception")
                 || launched.contains("SecurityException")) {
             return "外屏镜像窗口启动失败：" + launched;
         }
-        return "已请求在外屏启动系统画面镜像窗口。\n" + launched;
+        // am start only confirms that Android accepted the request. Wait for the
+        // Activity itself to report getDisplay().getDisplayId() through this Binder.
+        final long deadline = android.os.SystemClock.elapsedRealtime() + 3000L;
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (activeCoverLaunchToken != launchToken) {
+                return "外屏启动请求已被更新的请求取代；本次未确认。";
+            }
+            if (reportedCoverLaunchToken == launchToken) {
+                if (reportedCoverDisplayId == displayId) {
+                    return "已确认镜像窗口实际运行于外屏 Display " + displayId + "。\n" + launched;
+                }
+                return "镜像窗口已回报实际 Display " + reportedCoverDisplayId
+                        + "，与目标 Display " + displayId + " 不一致；未确认外屏启动。\n" + launched;
+            }
+            try { Thread.sleep(100L); }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "等待镜像窗口回报实际 Display 时被中断；尚未确认。";
+            }
+        }
+        return "启动命令已被系统接受，但 3 秒内未收到 Activity 的实际 Display 回报；不能确认窗口已在目标外屏显示。\n" + launched;
+    }
+
+    @Override public String reportHostDisplay(int launchToken, int actualDisplayId) {
+        if (launchToken <= 0 || launchToken != activeCoverLaunchToken) {
+            return "已忽略过期的外屏启动回报。";
+        }
+        reportedCoverDisplayId = actualDisplayId;
+        reportedCoverLaunchToken = launchToken;
+        return "已记录启动请求 " + launchToken + " 的实际 Display " + actualDisplayId;
     }
 
     /**
