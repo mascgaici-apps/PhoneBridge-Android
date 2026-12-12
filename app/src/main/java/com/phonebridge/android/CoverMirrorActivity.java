@@ -659,7 +659,6 @@ public class CoverMirrorActivity extends Activity {
             newDisplayId = getDisplay().getDisplayId();
         }
         boolean displayChanged = newDisplayId != hostDisplayId;
-        boolean wasFixedFoldedLaunch = fixedFoldedLaunch;
         fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         if (displayChanged) {
             hostDisplayId = newDisplayId;
@@ -686,10 +685,6 @@ public class CoverMirrorActivity extends Activity {
             launcherActionStarted = false;
             if (bridge != null) onMirrorServiceConnected();
             else bindUserService();
-        }
-        if (fixedFoldedLaunch != wasFixedFoldedLaunch && !isCoverHost && bridge != null) {
-            launcherActionStarted = false;
-            onMirrorServiceConnected();
         }
     }
 
