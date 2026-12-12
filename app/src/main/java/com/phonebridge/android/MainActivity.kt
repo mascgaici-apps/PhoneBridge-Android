@@ -433,8 +433,8 @@ class MainActivity : Activity() {
             if (display.displayId == Display.DEFAULT_DISPLAY) return@mapNotNull null
             val name = display.name?.lowercase(java.util.Locale.ROOT) ?: ""
             if (name.contains("hdmi") || name.contains("displayport") || name.contains("usb") ||
-                name.contains("wireless") || name.contains("cast") || name.contains("virtual") ||
-                name.contains("overlay")) return@mapNotNull null
+                name.contains("wireless") || name.contains("cast") || name.contains("external") ||
+                name.contains("virtual") || name.contains("overlay")) return@mapNotNull null
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
             display.getRealMetrics(metrics)
