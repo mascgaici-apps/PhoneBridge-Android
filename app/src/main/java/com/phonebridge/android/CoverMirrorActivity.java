@@ -127,66 +127,9 @@ public class CoverMirrorActivity extends Activity {
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) {
             if (isDestroyed() || !isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
-            // Reserve a generation immediately: a later removal invalidates this
-            // callback even if its main-thread work has not started yet.
+            // A later removal/re-add invalidates every retry from this generation.
             final int recoveryGeneration = ++displayRecoveryGeneration;
-            // A Flex Window can return with a different logical Display ID after
-            // disconnect/reconnect. Rediscover it instead of retrying the stale ID.
-            main.post(() -> {
-                if (isDestroyed() || !isCoverHost || hostDisplayId != Display.INVALID_DISPLAY
-                        || recoveryGeneration != displayRecoveryGeneration) return;
-                int recoveredDisplayId = findCoverDisplayId();
-                if (recoveredDisplayId <= 0) return;
-                hostDisplayId = recoveredDisplayId;
-                pendingCoverDisplayId = recoveredDisplayId;
-                updateStatus("检测到外屏重新连接，正在恢复镜像窗口……");
-                final ICoverMirrorService service = bridge;
-                if (service == null) {
-                    scheduleReconnect(500L);
-                    return;
-                }
-                pendingCoverDisplayId = Display.INVALID_DISPLAY;
-                try {
-                    // Serialize the relaunch behind onDisplayRemoved's detach and
-                    // ahead of any Surface-created attach. A free-running Thread here
-                    // could race the process-wide mirror queue and let stale cleanup
-                    // remove the newly attached layer.
-                    mirrorQueue.execute(() -> {
-                        if (activeHost.get() != CoverMirrorActivity.this
-                                || activeHostEpoch != hostEpoch
-                                || recoveryGeneration != displayRecoveryGeneration
-                                || hostDisplayId != recoveredDisplayId) return;
-                        try {
-                            String result = service.startCoverMirror(recoveredDisplayId);
-                            main.post(() -> {
-                                if (isCoverHost && activeHost.get() == CoverMirrorActivity.this
-                                        && recoveryGeneration == displayRecoveryGeneration
-                                        && hostDisplayId == recoveredDisplayId) {
-                                    updateStatus(result);
-                                    if (result != null && result.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
-                                        main.removeCallbacks(refreshMirror);
-                                        main.postDelayed(refreshMirror, 350L);
-                                    }
-                                }
-                            });
-                        } catch (Exception error) {
-                            main.post(() -> {
-                                if (recoveryGeneration == displayRecoveryGeneration
-                                        && isCoverHost && hostDisplayId == recoveredDisplayId) {
-                                    pendingCoverDisplayId = recoveredDisplayId;
-                                    updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage());
-                                    scheduleReconnect(1000L);
-                                }
-                            });
-                        }
-                    });
-                } catch (java.util.concurrent.RejectedExecutionException rejected) {
-                    pendingCoverDisplayId = recoveredDisplayId;
-                    updateStatus("外屏已重新出现，但恢复任务未能排队；正在重试……");
-                    scheduleReconnect(1000L);
-                    Log.w("PhoneBridgeMirror", "Mirror queue rejected display recovery", rejected);
-                }
-            });
+            main.post(() -> recoverCoverDisplay(recoveryGeneration, 0));
         }
         @Override public void onDisplayRemoved(int displayId) {
             if (isDestroyed() || !isCoverHost || displayId != hostDisplayId) return;
@@ -380,6 +323,80 @@ public class CoverMirrorActivity extends Activity {
                 .version(USER_SERVICE_VERSION);
     }
 
+    /**
+     * Re-discovers the Flex display and retries a failed recovery with bounded
+     * backoff. This is deliberately separate from Shizuku reconnection: a live
+     * Binder does not imply that startCoverMirror succeeded.
+     */
+    private void recoverCoverDisplay(int recoveryGeneration, int attempt) {
+        if (isDestroyed() || !isCoverHost || recoveryGeneration != displayRecoveryGeneration
+                || activeHost.get() != this || activeHostEpoch != hostEpoch) return;
+        int recoveredDisplayId = findCoverDisplayId();
+        if (recoveredDisplayId <= 0) {
+            hostDisplayId = Display.INVALID_DISPLAY;
+            pendingCoverDisplayId = Display.INVALID_DISPLAY;
+            updateStatus("正在等待系统完成外屏识别……（恢复尝试 " + (attempt + 1) + "/6）");
+            scheduleCoverDisplayRecoveryRetry(recoveryGeneration, attempt);
+            return;
+        }
+        hostDisplayId = recoveredDisplayId;
+        pendingCoverDisplayId = recoveredDisplayId;
+        updateStatus("检测到外屏 Display " + recoveredDisplayId + "，正在恢复镜像窗口……");
+        final ICoverMirrorService service = bridge;
+        if (service == null) {
+            // Preserve the display ID for onMirrorServiceConnected; Binder recovery
+            // will invoke this method again and revalidate the display before launch.
+            scheduleReconnect(500L);
+            return;
+        }
+        pendingCoverDisplayId = Display.INVALID_DISPLAY;
+        try {
+            mirrorQueue.execute(() -> {
+                if (activeHost.get() != this || activeHostEpoch != hostEpoch
+                        || recoveryGeneration != displayRecoveryGeneration
+                        || hostDisplayId != recoveredDisplayId || service != bridge) return;
+                try {
+                    String result = service.startCoverMirror(recoveredDisplayId);
+                    main.post(() -> {
+                        if (isDestroyed() || !isCoverHost || activeHost.get() != this
+                                || recoveryGeneration != displayRecoveryGeneration
+                                || hostDisplayId != recoveredDisplayId) return;
+                        updateStatus(result);
+                        if (result != null && result.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
+                            main.removeCallbacks(refreshMirror);
+                            main.postDelayed(refreshMirror, 350L);
+                        } else {
+                            pendingCoverDisplayId = recoveredDisplayId;
+                            scheduleCoverDisplayRecoveryRetry(recoveryGeneration, attempt);
+                        }
+                    });
+                } catch (Exception error) {
+                    main.post(() -> {
+                        if (recoveryGeneration != displayRecoveryGeneration
+                                || isDestroyed() || !isCoverHost || hostDisplayId != recoveredDisplayId) return;
+                        pendingCoverDisplayId = recoveredDisplayId;
+                        updateStatus("外屏已识别，但镜像恢复失败：" + error.getMessage());
+                        scheduleCoverDisplayRecoveryRetry(recoveryGeneration, attempt);
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            pendingCoverDisplayId = recoveredDisplayId;
+            updateStatus("外屏已识别，但恢复任务未能排队；稍后重试……");
+            Log.w("PhoneBridgeMirror", "Mirror queue rejected display recovery", rejected);
+            scheduleCoverDisplayRecoveryRetry(recoveryGeneration, attempt);
+        }
+    }
+
+    private void scheduleCoverDisplayRecoveryRetry(int recoveryGeneration, int attempt) {
+        if (attempt >= 5) {
+            updateStatus("外屏镜像自动恢复已达到本轮重试上限；外屏仍可重新插拔触发新一轮恢复。");
+            return;
+        }
+        final long delayMs = Math.min(8000L, 500L << attempt);
+        main.postDelayed(() -> recoverCoverDisplay(recoveryGeneration, attempt + 1), delayMs);
+    }
+
     private void scheduleReconnect(long delayMs) {
         if (!hostResumed || bridge != null) return;
         main.removeCallbacks(reconnectService);
@@ -451,48 +468,9 @@ public class CoverMirrorActivity extends Activity {
                 return;
             }
             int recoveredDisplayId = pendingCoverDisplayId;
-            if (recoveredDisplayId > 0) {
+            if (recoveredDisplayId > 0 || hostDisplayId == Display.INVALID_DISPLAY) {
                 final int recoveryGeneration = displayRecoveryGeneration;
-                pendingCoverDisplayId = Display.INVALID_DISPLAY;
-                try {
-                    // Reconnect recovery must share the same queue as display-removal
-                    // cleanup and Surface attachment; a separate Thread could overtake
-                    // a pending detach and leave the new host with a stale mirror layer.
-                    mirrorQueue.execute(() -> {
-                        if (activeHost.get() != CoverMirrorActivity.this
-                                || activeHostEpoch != hostEpoch
-                                || recoveryGeneration != displayRecoveryGeneration
-                                || hostDisplayId != recoveredDisplayId) return;
-                        try {
-                            String result = service.startCoverMirror(recoveredDisplayId);
-                            main.post(() -> {
-                                if (isCoverHost && activeHost.get() == CoverMirrorActivity.this
-                                        && recoveryGeneration == displayRecoveryGeneration
-                                        && hostDisplayId == recoveredDisplayId) {
-                                    updateStatus(result);
-                                    if (result != null && result.startsWith("已确认镜像窗口实际运行于外屏 Display ")) {
-                                        main.removeCallbacks(refreshMirror);
-                                        main.postDelayed(refreshMirror, 350L);
-                                    }
-                                }
-                            });
-                        } catch (Exception error) {
-                            main.post(() -> {
-                                if (recoveryGeneration == displayRecoveryGeneration
-                                        && isCoverHost && hostDisplayId == recoveredDisplayId) {
-                                    pendingCoverDisplayId = recoveredDisplayId;
-                                    updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage());
-                                    scheduleReconnect(1000L);
-                                }
-                            });
-                        }
-                    });
-                } catch (java.util.concurrent.RejectedExecutionException rejected) {
-                    pendingCoverDisplayId = recoveredDisplayId;
-                    updateStatus("外屏已重新出现，但恢复任务未能排队；正在重试……");
-                    scheduleReconnect(1000L);
-                    Log.w("PhoneBridgeMirror", "Mirror queue rejected reconnect recovery", rejected);
-                }
+                recoverCoverDisplay(recoveryGeneration, 0);
             } else {
                 attachWhenReady();
             }
