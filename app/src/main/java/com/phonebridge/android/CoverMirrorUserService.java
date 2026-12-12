@@ -280,8 +280,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
                 Log.e(TAG, "attach mirror failed", cause);
-                if (adopted) detachLocked();
-                else if (mirror != null) {
+                String cleanupStatus = null;
+                if (adopted) {
+                    cleanupStatus = detachLocked();
+                } else if (mirror != null) {
                     try {
                         releaseMirror(Class.forName("android.view.SurfaceControl"), mirror);
                     } catch (Throwable releaseError) {
@@ -292,10 +294,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                         activeMirror = mirror;
                         activeMirrorRemoved = false;
                         adopted = true;
+                        cleanupStatus = "本地镜像资源释放失败，已保留句柄供下次清理重试："
+                                + releaseError.getClass().getSimpleName() + ": " + releaseError.getMessage();
                         Log.w(TAG, "Unable to release unadopted mirror; retaining handle for cleanup retry", releaseError);
                     }
                 }
-                return "镜像附着失败：" + cause.getClass().getSimpleName() + ": " + cause.getMessage();
+                String failure = "镜像附着失败：" + cause.getClass().getSimpleName() + ": " + cause.getMessage();
+                return cleanupStatus == null ? failure : failure + "；资源清理状态：" + cleanupStatus;
             }
         }
     }
