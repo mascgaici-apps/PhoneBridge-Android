@@ -404,8 +404,11 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             return 0;
         }
         java.util.concurrent.CountDownLatch firstPresented = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicBoolean inTrustedPresentation =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
+        // Store the start time of the current uninterrupted trusted interval.
+        // A single atomic value prevents a false->true transition between polling
+        // iterations from being missed.
+        java.util.concurrent.atomic.AtomicLong trustedSince =
+                new java.util.concurrent.atomic.AtomicLong(-1L);
         try {
             Class<?> thresholdsClass = Class.forName(
                     "android.view.SurfaceControl$TrustedPresentationThresholds");
@@ -418,9 +421,14 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             // A one-shot latch alone would incorrectly accept a brief true followed
             // immediately by false while the mirror is still becoming visible.
             java.util.function.Consumer<Boolean> listener = isPresented -> {
-                boolean presented = Boolean.TRUE.equals(isPresented);
-                inTrustedPresentation.set(presented);
-                if (presented) firstPresented.countDown();
+                if (Boolean.TRUE.equals(isPresented)) {
+                    trustedSince.set(android.os.SystemClock.elapsedRealtime());
+                    firstPresented.countDown();
+                } else {
+                    // Reset immediately on the callback thread; do not rely on the
+                    // waiting thread polling quickly enough to observe the transition.
+                    trustedSince.set(-1L);
+                }
             };
             callback.invoke(transaction, mirror, thresholds,
                     (java.util.concurrent.Executor) Runnable::run, listener);
@@ -436,17 +444,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         // Require 500 ms of uninterrupted trusted presentation before reporting
         // attachment. A false transition resets the stability window; this avoids
         // enabling touch on a layer that only flashed above the threshold briefly.
-        long stableSince = inTrustedPresentation.get()
-                ? android.os.SystemClock.elapsedRealtime() : -1L;
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             long now = android.os.SystemClock.elapsedRealtime();
-            if (!inTrustedPresentation.get()) {
-                stableSince = -1L;
-            } else if (stableSince < 0L) {
-                stableSince = now;
-            } else if (now - stableSince >= 500L) {
-                return 1;
-            }
+            long stableSince = trustedSince.get();
+            if (stableSince >= 0L && now - stableSince >= 500L) return 1;
             Thread.sleep(25L);
         }
         return -1;
