@@ -29,6 +29,19 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     public CoverMirrorUserService() { }
 
+    @Override public void destroy() {
+        try {
+            stopKeepDualMode();
+            synchronized (lock) {
+                detachLocked();
+            }
+        } catch (Throwable ignored) {
+            // Shizuku is replacing this daemon process; always allow it to exit.
+        } finally {
+            System.exit(0);
+        }
+    }
+
     // Binder can dispatch simultaneous start requests on different pool threads.
     // Serialize the full launch/confirmation handshake so one request cannot replace
     // another request's active token while its Activity report is still pending.

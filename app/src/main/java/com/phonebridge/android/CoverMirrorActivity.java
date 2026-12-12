@@ -37,7 +37,7 @@ import rikka.shizuku.Shizuku;
 /** Mirrors the system's default display onto the Z Flip cover display. */
 public class CoverMirrorActivity extends Activity {
     private static final int REQUEST_SHIZUKU = 721;
-    private static final int USER_SERVICE_VERSION = 1;
+    private static final int USER_SERVICE_VERSION = 2;
     private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
     // Shared between the Activity thread, Shizuku callbacks, and mirror/input workers.
     private static volatile ICoverMirrorService bridge;

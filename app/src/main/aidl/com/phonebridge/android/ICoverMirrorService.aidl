@@ -14,4 +14,5 @@ interface ICoverMirrorService {
     String longPress(int x, int y, int durationMs);
     String swipe(int x1, int y1, int x2, int y2, int durationMs);
     String keyEvent(int keyCode);
+    void destroy() = 16777114;
 }

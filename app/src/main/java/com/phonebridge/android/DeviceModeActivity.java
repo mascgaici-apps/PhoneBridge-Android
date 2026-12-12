@@ -27,7 +27,7 @@ import java.lang.ref.WeakReference;
 public final class DeviceModeActivity extends Activity {
     public static final String EXTRA_REQUESTED_MODE = "com.phonebridge.android.REQUESTED_DEVICE_MODE";
     private static final int REQUEST_SHIZUKU = 723;
-    private static final int USER_SERVICE_VERSION = 1;
+    private static final int USER_SERVICE_VERSION = 2;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
