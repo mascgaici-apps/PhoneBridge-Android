@@ -307,21 +307,28 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                                     }
                                 }
                             }
-                            if (reapplied != null && reapplied.startsWith("exit=0")
-                                    && keepDualMode && stateId.equals(keepDualStateId)) {
+
+                            // The fold state can survive while One UI removes the cover host.
+                            // Reopen the host in either case: after a successful state reapply,
+                            // or when the state was already correct but the Activity is absent.
+                            boolean stateReady = stateId.equals(currentId);
+                            if (reapplied != null && reapplied.startsWith("exit=0")) {
                                 Thread.sleep(1000L);
                                 String confirmed = run("/system/bin/cmd", "device_state", "print-state");
                                 String confirmedId = confirmed.contains("\n")
                                         ? confirmed.substring(confirmed.indexOf("\n") + 1).trim() : confirmed.trim();
-                                if (stateId.equals(confirmedId) && lastCoverDisplayId > 0
-                                        && keepDualMode && stateId.equals(keepDualStateId)) {
-                                    String reopened = run("/system/bin/am", "start", "--display",
-                                            Integer.toString(lastCoverDisplayId), "-a",
-                                            "com.phonebridge.android.action.SHOW_COVER_MIRROR",
-                                            "-n", COMPONENT);
-                                    if (!reopened.startsWith("exit=0")) {
-                                        Log.w(TAG, "Unable to reopen cover mirror host: " + reopened);
-                                    }
+                                stateReady = stateId.equals(confirmedId);
+                            }
+                            boolean mirrorHostPresent = activities.contains(COMPONENT)
+                                    || activities.contains("com.phonebridge.android.CoverMirrorActivity");
+                            if (stateReady && lastCoverDisplayId > 0 && !mirrorHostPresent
+                                    && keepDualMode && stateId.equals(keepDualStateId)) {
+                                String reopened = run("/system/bin/am", "start", "--display",
+                                        Integer.toString(lastCoverDisplayId), "-a",
+                                        "com.phonebridge.android.action.SHOW_COVER_MIRROR",
+                                        "-n", COMPONENT);
+                                if (!reopened.startsWith("exit=0")) {
+                                    Log.w(TAG, "Unable to reopen cover mirror host: " + reopened);
                                 }
                             }
                         }
