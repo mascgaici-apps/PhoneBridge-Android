@@ -180,6 +180,7 @@ public class CoverMirrorActivity extends Activity {
                 return;
             }
             boolean accepted = false;
+            boolean retryRequired = false;
             synchronized (bridgeLock) {
                 if (!binder.isBinderAlive()) return;
                 if (bridgeBinder == binder && bridge != null) {
@@ -206,8 +207,18 @@ public class CoverMirrorActivity extends Activity {
                         bridgeDeathRecipient = null;
                         bridge = null;
                         bindRequested = false;
+                        retryRequired = true;
                     }
                 }
+            }
+            if (retryRequired) {
+                CoverMirrorActivity host = activeHost.get();
+                if (host != null) host.main.post(() -> {
+                    if (activeHost.get() == host && host.hostResumed && bridge == null) {
+                        host.main.removeCallbacks(host.reconnectService);
+                        host.main.postDelayed(host.reconnectService, 500L);
+                    }
+                });
             }
             if (!accepted) return;
             CoverMirrorActivity host = activeHost.get();
@@ -836,13 +847,21 @@ public class CoverMirrorActivity extends Activity {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
         if (isCoverHost && isFinishing() && bridge != null && activeHost.get() == this) {
-            // Only the currently registered host may tear down the shared mirror.
-            // A finishing stale Activity must not detach a replacement host's Surface.
+            // Capture this host's epoch. The detach is serialized with attaches, but
+            // must also re-check ownership when it executes: a replacement host may
+            // become active after this task is queued and before it reaches the worker.
+            final int retiringEpoch = hostEpoch;
             ICoverMirrorService service = bridge;
             try {
                 mirrorQueue.execute(() -> {
+                    if (retiringEpoch == 0 || activeHostEpoch != retiringEpoch) return;
+                    CoverMirrorActivity currentHost = activeHost.get();
+                    if (currentHost != null && currentHost != this) return;
                     try { service.detachCoverSurface(); }
                     catch (Exception error) { Log.w("PhoneBridgeMirror", "Final mirror detach failed", error); }
+                    finally {
+                        if (activeHostEpoch == retiringEpoch) activeHostEpoch = 0;
+                    }
                 });
             } catch (java.util.concurrent.RejectedExecutionException ignored) { }
         }
@@ -852,7 +871,11 @@ public class CoverMirrorActivity extends Activity {
         // but cannot retain this Activity. A replacement host can reuse its live Binder.
         if (activeHost.get() == this) {
             activeHost = new WeakReference<>(null);
-            if (hostEpoch != 0 && activeHostEpoch == hostEpoch) activeHostEpoch = 0;
+            // A finishing cover host keeps its epoch until the queued detach runs.
+            // A replacement host will advance the epoch first, making that detach stale.
+            if (!(isCoverHost && isFinishing()) && hostEpoch != 0 && activeHostEpoch == hostEpoch) {
+                activeHostEpoch = 0;
+            }
         }
         super.onDestroy();
     }
