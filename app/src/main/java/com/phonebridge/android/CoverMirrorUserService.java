@@ -403,7 +403,9 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             apply.invoke(transaction);
             return 0;
         }
-        java.util.concurrent.CountDownLatch presented = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch firstPresented = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean inTrustedPresentation =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         try {
             Class<?> thresholdsClass = Class.forName(
                     "android.view.SurfaceControl$TrustedPresentationThresholds");
@@ -412,8 +414,13 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             Method callback = transactionClass.getMethod("setTrustedPresentationCallback",
                     surfaceControlClass, thresholdsClass, java.util.concurrent.Executor.class,
                     java.util.function.Consumer.class);
+            // The callback reports both entering and leaving the trusted state.
+            // A one-shot latch alone would incorrectly accept a brief true followed
+            // immediately by false while the mirror is still becoming visible.
             java.util.function.Consumer<Boolean> listener = isPresented -> {
-                if (Boolean.TRUE.equals(isPresented)) presented.countDown();
+                boolean presented = Boolean.TRUE.equals(isPresented);
+                inTrustedPresentation.set(presented);
+                if (presented) firstPresented.countDown();
             };
             callback.invoke(transaction, mirror, thresholds,
                     (java.util.concurrent.Executor) Runnable::run, listener);
@@ -423,7 +430,26 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             return 0;
         }
         apply.invoke(transaction);
-        return presented.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS) ? 1 : -1;
+        final long deadline = android.os.SystemClock.elapsedRealtime() + 2500L;
+        if (!firstPresented.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS)) return -1;
+
+        // Require 500 ms of uninterrupted trusted presentation before reporting
+        // attachment. A false transition resets the stability window; this avoids
+        // enabling touch on a layer that only flashed above the threshold briefly.
+        long stableSince = inTrustedPresentation.get()
+                ? android.os.SystemClock.elapsedRealtime() : -1L;
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!inTrustedPresentation.get()) {
+                stableSince = -1L;
+            } else if (stableSince < 0L) {
+                stableSince = now;
+            } else if (now - stableSince >= 500L) {
+                return 1;
+            }
+            Thread.sleep(25L);
+        }
+        return -1;
     }
 
     /**
