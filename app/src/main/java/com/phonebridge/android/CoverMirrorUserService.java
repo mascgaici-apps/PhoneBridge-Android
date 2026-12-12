@@ -152,7 +152,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     @Override public String attachCoverSurface(SurfaceControl host, int hostWidth, int hostHeight, int sourceWidth, int sourceHeight) {
         synchronized (lock) {
-            if (host == null || !host.isValid()) return "外屏 Surface 无效";
+            if (host == null || (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && !host.isValid())) return "外屏 Surface 无效";
             if (hostWidth <= 0 || hostHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return "显示尺寸无效";
             String previousCleanup = detachLocked();
             if (previousCleanup.startsWith("镜像清理失败")) return "旧镜像未能完整清理，已停止本次附着：" + previousCleanup;
