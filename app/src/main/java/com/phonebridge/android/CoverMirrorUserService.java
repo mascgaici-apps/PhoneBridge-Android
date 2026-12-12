@@ -15,6 +15,9 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     // Serialize explicit fold-state changes with the background keep-alive reapply loop.
     private final Object deviceStateLock = new Object();
     private Object activeMirror;
+    // A removed layer can still require a later release() retry. Keep its handle
+    // until both the compositor removal and local SurfaceControl release succeed.
+    private boolean activeMirrorRemoved;
     private volatile boolean keepDualMode;
     private volatile String keepDualStateId;
     private volatile int lastCoverDisplayId = -1;
@@ -160,7 +163,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             if (host == null || (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && !host.isValid())) return "外屏 Surface 无效";
             if (hostWidth <= 0 || hostHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return "显示尺寸无效";
             String previousCleanup = detachLocked();
-            if (previousCleanup.startsWith("镜像清理失败")) return "旧镜像未能完整清理，已停止本次附着：" + previousCleanup;
+            if (activeMirror != null) return "旧镜像尚未完成清理，已停止本次附着：" + previousCleanup;
             Object mirror = null;
             boolean adopted = false;
             try {
@@ -181,6 +184,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     return "系统拒绝创建主屏镜像层";
                 }
                 activeMirror = mirror;
+                activeMirrorRemoved = false;
                 adopted = true;
                 Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
                 Object tx = txClass.getDeclaredConstructor().newInstance();
@@ -220,42 +224,50 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String detachCoverSurface() { synchronized (lock) { return detachLocked(); } }
     private String detachLocked() {
         Object mirror = activeMirror;
-        if (mirror == null) return "没有活动镜像";
-        Throwable cleanupError = null;
-        Class<?> sc = null;
-        Object tx = null;
-        Class<?> txClass = null;
-        boolean removed = false;
+        if (mirror == null) {
+            activeMirrorRemoved = false;
+            return "没有活动镜像";
+        }
+        Class<?> sc;
+        if (!activeMirrorRemoved) {
+            Throwable cleanupError = null;
+            Object tx = null;
+            Class<?> txClass = null;
+            try {
+                sc = Class.forName("android.view.SurfaceControl");
+                txClass = Class.forName("android.view.SurfaceControl$Transaction");
+                tx = txClass.getDeclaredConstructor().newInstance();
+                txClass.getMethod("remove", sc).invoke(tx, mirror);
+                txClass.getMethod("apply").invoke(tx);
+                // Remember the compositor removal separately from Java resource release.
+                // If release() fails, a later retry must not submit remove() a second time.
+                activeMirrorRemoved = true;
+            } catch (Throwable error) {
+                cleanupError = error;
+                Log.e(TAG, "detach mirror transaction failed; retaining mirror for retry", error);
+            } finally {
+                if (tx != null) closeTransaction(txClass, tx);
+            }
+            if (!activeMirrorRemoved) {
+                activeMirror = mirror;
+                return "镜像清理失败（保留镜像句柄以便重试）："
+                        + cleanupError.getClass().getSimpleName() + ": " + cleanupError.getMessage();
+            }
+        }
         try {
             sc = Class.forName("android.view.SurfaceControl");
-            txClass = Class.forName("android.view.SurfaceControl$Transaction");
-            tx = txClass.getDeclaredConstructor().newInstance();
-            txClass.getMethod("remove", sc).invoke(tx, mirror);
-            txClass.getMethod("apply").invoke(tx);
-            removed = true;
-        } catch (Throwable error) {
-            cleanupError = error;
-            Log.e(TAG, "detach mirror transaction failed; retaining mirror for retry", error);
-        } finally {
-            if (tx != null) closeTransaction(txClass, tx);
-        }
-        // Keep ownership if the remove transaction did not commit. Releasing the only
-        // handle here could leave an orphaned layer attached to the cover Surface with
-        // no way for a later detach/reattach attempt to remove it.
-        if (!removed) {
-            activeMirror = mirror;
-            return "镜像清理失败（保留镜像句柄以便重试）："
-                    + cleanupError.getClass().getSimpleName() + ": " + cleanupError.getMessage();
-        }
-        activeMirror = null;
-        try {
-            if (sc == null) sc = Class.forName("android.view.SurfaceControl");
             releaseMirror(sc, mirror);
         } catch (Throwable releaseError) {
-            Log.e(TAG, "detach mirror release failed", releaseError);
-            return "镜像已从外屏移除，但本地资源释放失败："
+            // The layer is already removed from the compositor, but keep ownership so
+            // the next detach/attach can retry release() without losing the handle.
+            activeMirror = mirror;
+            activeMirrorRemoved = true;
+            Log.e(TAG, "detach mirror release failed; retaining handle for retry", releaseError);
+            return "镜像已从外屏移除，但本地资源释放失败（保留句柄以便重试）："
                     + releaseError.getClass().getSimpleName() + ": " + releaseError.getMessage();
         }
+        activeMirror = null;
+        activeMirrorRemoved = false;
         return "镜像已停止";
     }
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
