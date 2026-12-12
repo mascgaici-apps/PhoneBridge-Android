@@ -395,7 +395,7 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 display.getRealMetrics(metrics)
                 root.addView(Button(this).apply {
-                    text = "在 \${display.name} 启动 DeX 桌面 · \${metrics.widthPixels} × \${metrics.heightPixels}"
+                    text = "在 ${display.name} 启动 DeX 桌面 · ${metrics.widthPixels} × ${metrics.heightPixels}"
                     isAllCaps = false
                     setOnClickListener {
                         val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java)
@@ -406,7 +406,7 @@ class MainActivity : Activity() {
                         } catch (error: Exception) {
                             showInformation(
                                 "外屏 DeX 桌面启动失败",
-                                "One UI 未允许 PhoneBridge 在 Flex Window 启动桌面：\${error.localizedMessage ?: "系统显示策略限制"}。原生镜像模式仍可单独尝试。"
+                                "One UI 未允许 PhoneBridge 在 Flex Window 启动桌面：${error.localizedMessage ?: "系统显示策略限制"}。原生镜像模式仍可单独尝试。"
                             )
                         }
                     }
