@@ -47,6 +47,14 @@ public final class CoverMirrorActivity extends Activity {
                 thread.setDaemon(true);
                 return thread;
             }, new ThreadPoolExecutor.AbortPolicy());
+    // SurfaceControl reflection and Shizuku Binder calls can block; never run them on the UI thread.
+    private final java.util.concurrent.ExecutorService mirrorQueue =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread thread = new Thread(r, "PhoneBridge-CoverMirror");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private int surfaceGeneration;
     private SurfaceView surface;
     private LinearLayout mirrorRoot;
     private TextView status;
@@ -254,9 +262,30 @@ public final class CoverMirrorActivity extends Activity {
         root.addView(right, new LinearLayout.LayoutParams(0, -1, sideWeight));
         setContentView(root);
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
-            @Override public void surfaceCreated(SurfaceHolder holder) { surfaceReady = true; attachWhenReady(); }
-            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) { surfaceReady = true; attachWhenReady(); }
-            @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; mirrorGeometryReady = false; if (bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { } }
+            @Override public void surfaceCreated(SurfaceHolder holder) {
+                surfaceReady = true;
+                surfaceGeneration++;
+                attachWhenReady();
+            }
+            @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                surfaceReady = true;
+                surfaceGeneration++;
+                attachWhenReady();
+            }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                surfaceReady = false;
+                surfaceGeneration++;
+                mirrorGeometryReady = false;
+                ICoverMirrorService service = bridge;
+                if (service != null) {
+                    try {
+                        mirrorQueue.execute(() -> {
+                            try { service.detachCoverSurface(); }
+                            catch (Exception error) { Log.w("PhoneBridgeMirror", "Surface detach failed", error); }
+                        });
+                    } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+                }
+            }
         });
         surface.setOnTouchListener((view, event) -> handleTouch(event));
     }
@@ -373,24 +402,50 @@ public final class CoverMirrorActivity extends Activity {
     }
 
     private void attachWhenReady() {
-        if (!isCoverHost || !surfaceReady || surface == null || bridge == null || android.os.Build.VERSION.SDK_INT < 29) return;
+        if (!isCoverHost || !surfaceReady || surface == null || bridge == null
+                || android.os.Build.VERSION.SDK_INT < 29) return;
         mirrorGeometryReady = false;
         readSourceSize();
-        SurfaceControl host = surface.getSurfaceControl();
-        if (host == null || !host.isValid() || sourceWidth <= 0 || sourceHeight <= 0) return;
+        final SurfaceControl host = surface.getSurfaceControl();
+        final int hostWidth = surface.getWidth();
+        final int hostHeight = surface.getHeight();
+        final int sourceW = sourceWidth;
+        final int sourceH = sourceHeight;
+        final int rotation = sourceRotation;
+        final int generation = surfaceGeneration;
+        final ICoverMirrorService service = bridge;
+        if (host == null || !host.isValid() || hostWidth <= 0 || hostHeight <= 0
+                || sourceW <= 0 || sourceH <= 0) return;
         try {
-            String result = bridge.attachCoverSurface(host, surface.getWidth(), surface.getHeight(), sourceWidth, sourceHeight);
-            updateStatus(result + " · 源屏 " + sourceWidth + "×" + sourceHeight + " / rotation=" + sourceRotation);
-            if (result.startsWith("系统画面镜像已附着")) {
-                attachedSourceWidth = sourceWidth;
-                attachedSourceHeight = sourceHeight;
-                attachedSourceRotation = sourceRotation;
-                attachedHostWidth = surface.getWidth();
-                attachedHostHeight = surface.getHeight();
-                mirrorGeometryReady = true;
-                main.postDelayed(() -> { if (status != null) status.setVisibility(View.GONE); }, 1500);
-            }
-        } catch (Exception e) { updateStatus("镜像附着失败：" + e.getMessage()); }
+            mirrorQueue.execute(() -> {
+                try {
+                    String result = service.attachCoverSurface(host, hostWidth, hostHeight, sourceW, sourceH);
+                    main.post(() -> {
+                        if (isFinishing() || generation != surfaceGeneration || !surfaceReady
+                                || service != bridge || surface == null) return;
+                        updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
+                        if (result != null && result.startsWith("系统画面镜像已附着")
+                                && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
+                            attachedSourceWidth = sourceW;
+                            attachedSourceHeight = sourceH;
+                            attachedSourceRotation = rotation;
+                            attachedHostWidth = hostWidth;
+                            attachedHostHeight = hostHeight;
+                            mirrorGeometryReady = true;
+                            main.postDelayed(() -> {
+                                if (status != null && generation == surfaceGeneration) status.setVisibility(View.GONE);
+                            }, 1500);
+                        }
+                    });
+                } catch (Exception error) {
+                    main.post(() -> {
+                        if (generation == surfaceGeneration) updateStatus("镜像附着失败：" + error.getMessage());
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            updateStatus("镜像服务正在关闭，请重新打开外屏镜像。");
+        }
     }
 
     private float[] mapToSource(float x, float y) {
@@ -530,7 +585,16 @@ public final class CoverMirrorActivity extends Activity {
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
-        if (isCoverHost && isFinishing() && bridge != null) try { bridge.detachCoverSurface(); } catch (Exception ignored) { }
+        if (isCoverHost && isFinishing() && bridge != null) {
+            ICoverMirrorService service = bridge;
+            try {
+                mirrorQueue.execute(() -> {
+                    try { service.detachCoverSurface(); }
+                    catch (Exception error) { Log.w("PhoneBridgeMirror", "Final mirror detach failed", error); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+        }
+        mirrorQueue.shutdown();
         inputQueue.shutdownNow();
         super.onDestroy();
     }
