@@ -264,11 +264,9 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     setScale.invoke(tx, mirror, scale, scale);
                     setPosition.invoke(tx, mirror, x, y);
                     show.invoke(tx, mirror);
-                    // API 35 adds a completion callback that SurfaceControl documents
-                    // as firing when this transaction is presented. Keep older Android
-                    // versions working, but never describe their apply() return as proof
-                    // that the compositor has presented the mirror layer.
-                    int presentation = applyAndAwaitPresentation(txClass, tx);
+                    // Wait for the platform's trusted-presentation signal where available;
+                    // apply() alone only submits state and is not proof of visible output.
+                    int presentation = applyAndAwaitPresentation(txClass, tx, sc, mirror);
                     if (presentation < 0) {
                         String cleanup = detachLocked();
                         return "镜像事务已提交，但 2.5 秒内未收到 SurfaceFlinger 呈现确认；未确认附着，清理结果：" + cleanup;
@@ -291,7 +289,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     return "镜像事务已提交，但镜像层或外屏 Surface 随后失效；未确认附着，清理结果：" + cleanup;
                 }
                 return transactionPresented
-                        ? "系统画面镜像已附着；SurfaceFlinger 已回报镜像层事务呈现，原比例显示，留白区域可放快捷操作。"
+                        ? "系统画面镜像已附着；系统可信呈现回调已确认镜像层达到可见阈值，原比例显示，留白区域可放快捷操作。"
                         : "系统画面镜像已附着；当前 Android 版本未提供可用的事务呈现回调，尚未确认实际呈现，原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
@@ -389,24 +387,35 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         surfaceControlClass.getMethod("release").invoke(mirror);
     }
     /**
-     * Returns 1 when SurfaceFlinger reports the transaction presented, 0 when the
-     * platform lacks the API, and -1 when the callback does not arrive in time.
-     * A committed callback is intentionally not substituted: committed != presented.
+     * Returns 1 when the mirror layer reaches the platform's trusted-presentation
+     * threshold, 0 when the platform lacks the callback, and -1 on timeout.
+     * API 35's transaction-completed callback is deliberately avoided because it
+     * is feature-flagged on AOSP builds; the API 34 trusted-presentation callback
+     * directly reports that this SurfaceControl is visibly presented.
      */
-    private int applyAndAwaitPresentation(Class<?> transactionClass, Object transaction) throws Exception {
+    private int applyAndAwaitPresentation(Class<?> transactionClass, Object transaction,
+            Class<?> surfaceControlClass, Object mirror) throws Exception {
         Method apply = transactionClass.getMethod("apply");
-        if (android.os.Build.VERSION.SDK_INT < 35) {
+        if (android.os.Build.VERSION.SDK_INT < 34) {
             apply.invoke(transaction);
             return 0;
         }
         java.util.concurrent.CountDownLatch presented = new java.util.concurrent.CountDownLatch(1);
         try {
-            Method completed = transactionClass.getMethod("addTransactionCompletedListener",
-                    java.util.concurrent.Executor.class, java.util.function.Consumer.class);
-            java.util.function.Consumer<Object> listener = stats -> presented.countDown();
-            completed.invoke(transaction, (java.util.concurrent.Executor) Runnable::run, listener);
-        } catch (NoSuchMethodException unavailable) {
-            Log.w(TAG, "Transaction presentation callback is unavailable on this platform", unavailable);
+            Class<?> thresholdsClass = Class.forName(
+                    "android.view.SurfaceControl$TrustedPresentationThresholds");
+            Object thresholds = thresholdsClass.getConstructor(float.class, float.class, int.class)
+                    .newInstance(0.90f, 0.50f, 1);
+            Method callback = transactionClass.getMethod("setTrustedPresentationCallback",
+                    surfaceControlClass, thresholdsClass, java.util.concurrent.Executor.class,
+                    java.util.function.Consumer.class);
+            java.util.function.Consumer<Boolean> listener = isPresented -> {
+                if (Boolean.TRUE.equals(isPresented)) presented.countDown();
+            };
+            callback.invoke(transaction, mirror, thresholds,
+                    (java.util.concurrent.Executor) Runnable::run, listener);
+        } catch (NoSuchMethodException | ClassNotFoundException unavailable) {
+            Log.w(TAG, "Trusted presentation callback is unavailable on this platform", unavailable);
             apply.invoke(transaction);
             return 0;
         }
