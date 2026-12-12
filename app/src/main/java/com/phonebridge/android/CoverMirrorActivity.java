@@ -54,7 +54,9 @@ public class CoverMirrorActivity extends Activity {
                 return thread;
             }, new ThreadPoolExecutor.AbortPolicy());
     // SurfaceControl reflection and Shizuku Binder calls can block; never run them on the UI thread.
-    private final java.util.concurrent.ExecutorService mirrorQueue =
+    // One process-wide queue preserves attach/detach ordering across Activity recreation.
+    // A per-Activity executor could let an old host's delayed attach overtake its replacement.
+    private static final java.util.concurrent.ExecutorService mirrorQueue =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread thread = new Thread(r, "PhoneBridge-CoverMirror");
                 thread.setDaemon(true);
@@ -678,7 +680,9 @@ public class CoverMirrorActivity extends Activity {
         main.removeCallbacks(reconnectService);
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
-        if (isCoverHost && isFinishing() && bridge != null) {
+        if (isCoverHost && isFinishing() && bridge != null && activeHost.get() == this) {
+            // Only the currently registered host may tear down the shared mirror.
+            // A finishing stale Activity must not detach a replacement host's Surface.
             ICoverMirrorService service = bridge;
             try {
                 mirrorQueue.execute(() -> {
@@ -687,7 +691,7 @@ public class CoverMirrorActivity extends Activity {
                 });
             } catch (java.util.concurrent.RejectedExecutionException ignored) { }
         }
-        mirrorQueue.shutdown();
+        // mirrorQueue is process-wide and intentionally remains alive for a replacement host.
         inputQueue.shutdownNow();
         // The static weak-host connection remains registered for the daemon UserService,
         // but cannot retain this Activity. A replacement host can reuse its live Binder.
