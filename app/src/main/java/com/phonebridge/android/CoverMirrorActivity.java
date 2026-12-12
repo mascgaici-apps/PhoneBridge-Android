@@ -170,11 +170,12 @@ public class CoverMirrorActivity extends Activity {
             // explicit mirror removal before any later re-attach, otherwise a stale
             // SurfaceControl handle can make attachCoverSurface reject the new panel.
             final int removedHostEpoch = hostEpoch;
+            final CoverMirrorActivity removedHost = CoverMirrorActivity.this;
             final ICoverMirrorService service = bridge;
             if (service != null) {
                 try {
                     mirrorQueue.execute(() -> {
-                        if (activeHost.get() != this || activeHostEpoch != removedHostEpoch) return;
+                        if (activeHost.get() != removedHost || activeHostEpoch != removedHostEpoch) return;
                         try {
                             String cleanup = service.detachCoverSurface();
                             Log.i("PhoneBridgeMirror", "Removed-display mirror cleanup: " + cleanup);
