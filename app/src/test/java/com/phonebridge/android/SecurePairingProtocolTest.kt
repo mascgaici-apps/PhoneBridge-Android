@@ -191,6 +191,31 @@ class SecureSocketChannelTest {
         }
     }
 
+    @Test fun invalidFrameLengthClosesChannel() {
+        val server = ServerSocket(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val serverTask = executor.submit {
+                server.accept().use { socket ->
+                    java.io.DataOutputStream(socket.getOutputStream()).apply {
+                        writeInt(0)
+                        flush()
+                    }
+                }
+            }
+            Socket("127.0.0.1", server.localPort).use { socket ->
+                SecureSocketChannel(socket, ByteArray(32) { 4 }, false).use { channel ->
+                    try { channel.readMessage(); throw AssertionError("Invalid frame length was accepted") }
+                    catch (_: SecurityException) { assertEquals(true, socket.isClosed) }
+                }
+            }
+            serverTask.get(5, TimeUnit.SECONDS)
+        } finally {
+            server.close()
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun replayedFrameIsRejected() {
         val key = ByteArray(32) { 9 }
         val message = "one-time frame".toByteArray()

@@ -17,7 +17,9 @@ class SecureSocketChannel(
     sessionKey: ByteArray,
     private val isServer: Boolean
 ) : AutoCloseable {
-    private val key = sessionKey.copyOf()
+    private val key = sessionKey.also {
+        require(it.size == 32) { "PhoneBridge requires a 256-bit session key" }
+    }.copyOf()
     private val keyLock = Any()
     private var keyCleared = false
     private val input = DataInputStream(socket.getInputStream())
@@ -31,8 +33,9 @@ class SecureSocketChannel(
     @Synchronized
     fun readMessage(): ByteArray {
         val frameLength = input.readInt()
-        require(frameLength in TAG_BYTES..(MAX_MESSAGE_BYTES + TAG_BYTES)) {
-            "Invalid encrypted frame length"
+        if (frameLength !in TAG_BYTES..(MAX_MESSAGE_BYTES + TAG_BYTES)) {
+            close()
+            throw SecurityException("Invalid encrypted frame length")
         }
         val counter = input.readLong()
         if (counter != receiveCounter) {
