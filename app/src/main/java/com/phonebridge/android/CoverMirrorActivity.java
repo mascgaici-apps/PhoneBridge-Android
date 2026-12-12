@@ -35,7 +35,7 @@ import java.lang.ref.WeakReference;
 import rikka.shizuku.Shizuku;
 
 /** Mirrors the system's default display onto the Z Flip cover display. */
-public final class CoverMirrorActivity extends Activity {
+public class CoverMirrorActivity extends Activity {
     private static final int REQUEST_SHIZUKU = 721;
     private static final int USER_SERVICE_VERSION = 1;
     private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";

@@ -30,6 +30,13 @@
             android:resizeableActivity="true"
             android:taskAffinity="com.phonebridge.android.cover" />
         <activity
+            android:name=".CoverMirrorHostActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.phonebridge.android.coverhost" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
             android:resizeableActivity="true"

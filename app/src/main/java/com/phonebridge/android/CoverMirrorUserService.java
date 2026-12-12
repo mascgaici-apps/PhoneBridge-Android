@@ -8,7 +8,7 @@ import java.lang.reflect.Method;
 /** Shell-identity helper. All privileged operations are explicitly user-authorized through Shizuku. */
 public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private static final String TAG = "PhoneBridgeMirror";
-    private static final String COMPONENT = "com.phonebridge.android/.CoverMirrorActivity";
+    private static final String COMPONENT = "com.phonebridge.android/.CoverMirrorHostActivity";
     // The mirrored source is the logical default display, not the cover host display.
     private static final String SOURCE_DISPLAY_ID = "0";
     private final Object lock = new Object();
