@@ -45,6 +45,10 @@ public class CoverMirrorActivity extends Activity {
     // Shizuku keeps daemon UserServices alive beyond an Activity. A process-wide
     // connection must therefore never capture an Activity strongly.
     private static volatile WeakReference<CoverMirrorActivity> activeHost = new WeakReference<>(null);
+    private static final java.util.concurrent.atomic.AtomicInteger hostEpochCounter =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static volatile int activeHostEpoch;
+    private int hostEpoch;
     private final Handler main = new Handler(Looper.getMainLooper());
     // Keep injected input ordered while never blocking the cover-screen UI thread.
     private final ThreadPoolExecutor inputQueue = new ThreadPoolExecutor(
@@ -156,9 +160,17 @@ public class CoverMirrorActivity extends Activity {
         int displayId = 0;
         if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) displayId = getDisplay().getDisplayId();
         hostDisplayId = displayId;
-        activeHost = new WeakReference<>(this);
         fixedFoldedLaunch = getIntent().getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
         isCoverHost = displayId != Display.DEFAULT_DISPLAY || getIntent().getBooleanExtra("phonebridge_cover_host", false);
+        if (isCoverHost) {
+            activeHost = new WeakReference<>(this);
+            hostEpoch = hostEpochCounter.incrementAndGet();
+            activeHostEpoch = hostEpoch;
+        } else if (activeHost.get() == null) {
+            // Keep the launcher reachable for the initial Shizuku bind, but do not
+            // replace a live external-display host when the main app is opened later.
+            activeHost = new WeakReference<>(this);
+        }
         touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
         if (isCoverHost) buildMirrorUi();
         else buildLauncherUi();
@@ -504,11 +516,12 @@ public class CoverMirrorActivity extends Activity {
         if (host == null || !host.isValid() || hostWidth <= 0 || hostHeight <= 0
                 || sourceW <= 0 || sourceH <= 0) return;
         try {
+            final int epoch = hostEpoch;
             mirrorQueue.execute(() -> {
                 // A queued attach from a replaced Activity must never run after the
-                // replacement host has become active. If an old attach is already in
-                // progress, the new host's later queue item will replace it in order.
-                if (activeHost.get() != this || generation != surfaceGeneration
+                // replacement host has become active. The process-wide epoch is not
+                // changed when the main-screen launcher is opened while mirroring.
+                if (epoch == 0 || epoch != activeHostEpoch || generation != surfaceGeneration
                         || !surfaceReady || service != bridge) return;
                 try {
                     String result = service.attachCoverSurface(host, hostWidth, hostHeight, sourceW, sourceH);
@@ -737,7 +750,10 @@ public class CoverMirrorActivity extends Activity {
         inputQueue.shutdownNow();
         // The static weak-host connection remains registered for the daemon UserService,
         // but cannot retain this Activity. A replacement host can reuse its live Binder.
-        if (activeHost.get() == this) activeHost = new WeakReference<>(null);
+        if (activeHost.get() == this) {
+            activeHost = new WeakReference<>(null);
+            if (hostEpoch != 0 && activeHostEpoch == hostEpoch) activeHostEpoch = 0;
+        }
         super.onDestroy();
     }
 }
