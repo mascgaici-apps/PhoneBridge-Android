@@ -441,10 +441,17 @@ public class CoverMirrorActivity extends Activity {
 
     private void reportActualHostDisplay() {
         if (!isCoverHost || coverLaunchToken <= 0) return;
+        Display actualDisplay = android.os.Build.VERSION.SDK_INT >= 30 ? getDisplay() : null;
+        if (actualDisplay == null) return;
+        final int actualDisplayId = actualDisplay.getDisplayId();
+        // During Activity migration Android can briefly deliver the launch intent
+        // before getDisplay() is ready. Never report the default/invalid placeholder
+        // as the final location; a Surface callback will retry this report.
+        if (actualDisplayId <= Display.DEFAULT_DISPLAY) return;
+        hostDisplayId = actualDisplayId;
         ICoverMirrorService service = bridge;
         if (service == null) return;
         final int token = coverLaunchToken;
-        final int actualDisplayId = hostDisplayId;
         // Do not use mirrorQueue here: startCoverMirror may be waiting for this
         // very report while a recovery request occupies that queue.
         Thread reporter = new Thread(() -> {
@@ -635,6 +642,7 @@ public class CoverMirrorActivity extends Activity {
                 if (surface != callbackSurface || !isCoverHost) return;
                 surfaceReady = true;
                 surfaceGeneration++;
+                reportActualHostDisplay();
                 attachWhenReady();
             }
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {

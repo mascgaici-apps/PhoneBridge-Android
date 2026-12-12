@@ -83,6 +83,11 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         if (launchToken <= 0 || launchToken != activeCoverLaunchToken) {
             return "已忽略过期的外屏启动回报。";
         }
+        if (actualDisplayId <= 0) {
+            // An Activity can be created while Android is still assigning its
+            // secondary display. Keep waiting for a later, valid Surface callback.
+            return "已忽略尚未分配有效外屏 ID 的启动回报。";
+        }
         reportedCoverDisplayId = actualDisplayId;
         reportedCoverLaunchToken = launchToken;
         return "已记录启动请求 " + launchToken + " 的实际 Display " + actualDisplayId;
