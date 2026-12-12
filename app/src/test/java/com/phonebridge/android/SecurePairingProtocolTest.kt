@@ -81,7 +81,7 @@ class SecurePairingProtocolTest {
                 val reader = client.getInputStream().bufferedReader()
                 assertEquals("PHONEBRIDGE_DISCOVERY/1", reader.readLine())
                 client.getOutputStream().apply {
-                    write("PHONEBRIDGE_PAIR/1\\n".toByteArray(Charsets.UTF_8))
+                    write("PHONEBRIDGE_PAIR/1\n".toByteArray(Charsets.UTF_8))
                     flush()
                 }
                 assertNull(serverResult.get(10, TimeUnit.SECONDS))
