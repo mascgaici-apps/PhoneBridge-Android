@@ -334,7 +334,8 @@ public final class CoverMirrorActivity extends Activity {
         long primaryArea = (long) primaryMetrics.widthPixels * primaryMetrics.heightPixels;
         Display best = null; int bestScore = Integer.MIN_VALUE;
         for (Display candidate : manager.getDisplays()) {
-            if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;            // Use public DisplayManager metadata only; Android's public Display API
+            if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
+            // Use public DisplayManager metadata only; Android's public Display API
             // does not expose the physical/virtual type classification here.
             DisplayMetrics metrics = new DisplayMetrics(); candidate.getRealMetrics(metrics);
             if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) continue;
