@@ -257,7 +257,10 @@ public final class CoverMirrorActivity extends Activity {
             try {
                 String state = service.setDeviceState("dual");
                 if (state == null || !state.startsWith("OK:")) {
-                    main.post(() -> updateStatus("双屏逻辑状态未启用：\n" + state));
+                    main.post(() -> {
+                        launcherActionStarted = false;
+                        updateStatus("双屏逻辑状态未启用：\n" + state);
+                    });
                     return;
                 }
                 if (isCoverHost) {
