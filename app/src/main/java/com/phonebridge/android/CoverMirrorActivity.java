@@ -91,6 +91,7 @@ public class CoverMirrorActivity extends Activity {
     private int hostDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
     private boolean hostResumed;
+    private boolean displayListenerRegistered;
     // Prevent a reused, already-connected Shizuku Binder from launching the
     // cover host more than once for the same launcher Activity instance.
     private boolean launcherActionStarted;
@@ -794,6 +795,9 @@ public class CoverMirrorActivity extends Activity {
                 readSourceSize();
             }
         }
+        // singleTask may change the Activity's assigned display while it is already
+        // resumed; keep DisplayListener registration aligned with its new host role.
+        syncDisplayListenerRegistration();
         if (isCoverHost) {
             // Promote this instance to the current host even when Android reuses the
             // launcher Activity across displays. Its queued attaches must get a fresh
@@ -817,12 +821,23 @@ public class CoverMirrorActivity extends Activity {
         }
     }
 
+    private void syncDisplayListenerRegistration() {
+        DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+        if (isCoverHost && !displayListenerRegistered) {
+            manager.registerDisplayListener(displayListener, main);
+            displayListenerRegistered = true;
+        } else if (!isCoverHost && displayListenerRegistered) {
+            manager.unregisterDisplayListener(displayListener);
+            displayListenerRegistered = false;
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         hostResumed = true;
+        syncDisplayListenerRegistration();
         if (isCoverHost) {
             mirrorGeometryReady = false;
-            ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
             // Shizuku UserService Binder can die independently of this Activity.
             // Rebind on resume instead of leaving a live-looking but inert cover surface.
             if (bridge == null) bindUserService();
@@ -836,7 +851,7 @@ public class CoverMirrorActivity extends Activity {
     @Override protected void onPause() {
         hostResumed = false;
         main.removeCallbacks(reconnectService);
-        if (isCoverHost) ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displayListener);
+        syncDisplayListenerRegistration();
         main.removeCallbacks(refreshMirror);
         super.onPause();
     }
