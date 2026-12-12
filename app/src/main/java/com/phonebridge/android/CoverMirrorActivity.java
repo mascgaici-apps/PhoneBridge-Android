@@ -778,7 +778,11 @@ public class CoverMirrorActivity extends Activity {
     }
 
     private void attachWhenReady() {
-        if (!isCoverHost || hostDisplayId == Display.INVALID_DISPLAY
+        // A cover-host launch Intent is not proof that Android has assigned
+        // this Activity to the secondary display yet. In particular, getDisplay()
+        // can briefly be null during singleTask display migration; never attach the
+        // system display mirror to the default display as a fallback.
+        if (!isCoverHost || hostDisplayId <= Display.DEFAULT_DISPLAY
                 || !surfaceReady || surface == null || bridge == null
                 || android.os.Build.VERSION.SDK_INT < 29) return;
         mirrorGeometryReady = false;
@@ -832,7 +836,15 @@ public class CoverMirrorActivity extends Activity {
                             main.postDelayed(refreshMirror, 120L);
                             return;
                         }
-                        boolean attached = result != null && result.startsWith("系统画面镜像已附着");
+                        SurfaceControl currentHost = surface.getSurfaceControl();
+                        boolean hostSurfaceStillValid = host.isValid()
+                                && currentHost != null && currentHost.isValid();
+                        boolean attached = result != null && result.startsWith("系统画面镜像已附着")
+                                && hostSurfaceStillValid;
+                        if (!hostSurfaceStillValid && result != null
+                                && result.startsWith("系统画面镜像已附着")) {
+                            result = "外屏 Surface 在镜像附着完成前已失效，正在重新建立画面连接。";
+                        }
                         updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
                         if (attached && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
                             attachRetryAttempt = 0;
