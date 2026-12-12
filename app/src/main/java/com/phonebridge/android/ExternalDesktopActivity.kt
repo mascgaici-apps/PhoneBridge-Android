@@ -297,18 +297,8 @@ class ExternalDesktopActivity : Activity() {
      * Use fewer columns on compact cover panels so app tiles remain large enough
      * for touch. Wider portrait displays and landscape monitors scale up gradually.
      */
-    private fun calculateAppColumns(widthPixels: Int, heightPixels: Int, density: Float): Int {
-        val widthDp = widthPixels / density.coerceAtLeast(0.1f)
-        return when {
-            widthPixels > heightPixels && widthDp >= 1500f -> 8
-            widthPixels > heightPixels && widthDp >= 1150f -> 7
-            widthPixels > heightPixels -> 6
-            widthDp >= 900f -> 5
-            widthDp >= 600f -> 4
-            widthDp >= 360f -> 3
-            else -> 2
-        }
-    }
+    private fun calculateAppColumns(widthPixels: Int, heightPixels: Int, density: Float): Int =
+        DesktopGridPolicy.calculateAppColumns(widthPixels, heightPixels, density)
 
     /** All launcher dimensions must use the target display density, not the host activity density. */
     private fun dp(value: Int): Int = (value * desktopDensity).toInt()
