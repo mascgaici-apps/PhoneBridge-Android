@@ -1029,9 +1029,11 @@ public class CoverMirrorActivity extends Activity {
             } else if (isCoverHost) {
                 // A singleTask host can be re-targeted to a newly enumerated cover
                 // Display. Recreate the SurfaceView on display migration rather than
-                // assuming the old Surface survives the move; its callbacks are guarded
-                // by view identity so late events from the retired view are harmless.
-                if (displayChanged) {
+                // assuming the old Surface survives the move. Also rebuild when the
+                // old display was removed but Android reused its numeric ID: in that
+                // case the Activity may still report the same display while its former
+                // Surface has already been destroyed and will never become ready again.
+                if (displayChanged || surface == null || !surfaceReady) {
                     surfaceReady = false;
                     surfaceGeneration++;
                     main.removeCallbacks(refreshMirror);
