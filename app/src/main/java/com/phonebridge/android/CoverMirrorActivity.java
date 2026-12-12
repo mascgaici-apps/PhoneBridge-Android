@@ -658,14 +658,39 @@ public class CoverMirrorActivity extends Activity {
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
                 if (surface != callbackSurface) return;
-                // Do not detach the process-wide mirror here. During Activity recreation,
-                // the replacement host may already be attaching a new Surface on its own
-                // executor; a late detach from this old Activity could remove that new layer.
-                // A replacement attach atomically replaces the previous layer in the
-                // UserService. A real user exit is cleaned up from onDestroy() instead.
                 surfaceReady = false;
                 surfaceGeneration++;
                 mirrorGeometryReady = false;
+
+                // A Surface can be destroyed while this Activity remains alive (for
+                // example, during display migration or window recreation). Retire its
+                // mirror unless a replacement host has already taken ownership.
+                // The process-wide queue orders this cleanup against later attaches;
+                // the epoch check makes a delayed old-host cleanup harmless.
+                if (!isFinishing() && hostEpoch != 0) {
+                    final int retiredEpoch = hostEpoch;
+                    final ICoverMirrorService service = bridge;
+                    if (service != null) {
+                        try {
+                            mirrorQueue.execute(() -> {
+                                if (activeHost.get() != CoverMirrorActivity.this
+                                        || activeHostEpoch != retiredEpoch
+                                        || hostEpoch != retiredEpoch) return;
+                                try {
+                                    String cleanup = service.detachCoverSurface();
+                                    Log.i("PhoneBridgeMirror",
+                                            "Destroyed-surface mirror cleanup: " + cleanup);
+                                } catch (Exception error) {
+                                    Log.w("PhoneBridgeMirror",
+                                            "Destroyed-surface mirror cleanup failed", error);
+                                }
+                            });
+                        } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                            Log.w("PhoneBridgeMirror",
+                                    "Mirror queue rejected destroyed-surface cleanup", rejected);
+                        }
+                    }
+                }
             }
         });
         surface.setOnTouchListener((view, event) -> handleTouch(event));
