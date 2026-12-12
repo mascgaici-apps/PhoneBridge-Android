@@ -215,36 +215,43 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     @Override public String detachCoverSurface() { synchronized (lock) { return detachLocked(); } }
     private String detachLocked() {
         Object mirror = activeMirror;
-        activeMirror = null;
         if (mirror == null) return "没有活动镜像";
         Throwable cleanupError = null;
         Class<?> sc = null;
         Object tx = null;
         Class<?> txClass = null;
+        boolean removed = false;
         try {
             sc = Class.forName("android.view.SurfaceControl");
             txClass = Class.forName("android.view.SurfaceControl$Transaction");
             tx = txClass.getDeclaredConstructor().newInstance();
             txClass.getMethod("remove", sc).invoke(tx, mirror);
             txClass.getMethod("apply").invoke(tx);
+            removed = true;
         } catch (Throwable error) {
             cleanupError = error;
-            Log.e(TAG, "detach mirror transaction failed", error);
+            Log.e(TAG, "detach mirror transaction failed; retaining mirror for retry", error);
         } finally {
             if (tx != null) closeTransaction(txClass, tx);
-            try {
-                if (sc == null) sc = Class.forName("android.view.SurfaceControl");
-                releaseMirror(sc, mirror);
-            } catch (Throwable releaseError) {
-                if (cleanupError != null) cleanupError.addSuppressed(releaseError);
-                else cleanupError = releaseError;
-                Log.e(TAG, "detach mirror release failed", releaseError);
-            }
         }
-        return cleanupError == null
-                ? "镜像已停止"
-                : "镜像清理失败（已尝试释放资源）："
+        // Keep ownership if the remove transaction did not commit. Releasing the only
+        // handle here could leave an orphaned layer attached to the cover Surface with
+        // no way for a later detach/reattach attempt to remove it.
+        if (!removed) {
+            activeMirror = mirror;
+            return "镜像清理失败（保留镜像句柄以便重试）："
                     + cleanupError.getClass().getSimpleName() + ": " + cleanupError.getMessage();
+        }
+        activeMirror = null;
+        try {
+            if (sc == null) sc = Class.forName("android.view.SurfaceControl");
+            releaseMirror(sc, mirror);
+        } catch (Throwable releaseError) {
+            Log.e(TAG, "detach mirror release failed", releaseError);
+            return "镜像已从外屏移除，但本地资源释放失败："
+                    + releaseError.getClass().getSimpleName() + ": " + releaseError.getMessage();
+        }
+        return "镜像已停止";
     }
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
         surfaceControlClass.getMethod("release").invoke(mirror);
