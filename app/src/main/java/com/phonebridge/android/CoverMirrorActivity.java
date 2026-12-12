@@ -82,6 +82,9 @@ public final class CoverMirrorActivity extends Activity {
     private int hostDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
     private boolean hostResumed;
+    // Prevent a reused, already-connected Shizuku Binder from launching the
+    // cover host more than once for the same launcher Activity instance.
+    private boolean launcherActionStarted;
     private int reconnectAttempts;
     private final Runnable reconnectService = new Runnable() {
         @Override public void run() {
@@ -181,7 +184,13 @@ public final class CoverMirrorActivity extends Activity {
                 bindRequested = true;
                 Shizuku.bindUserService(userServiceArgs(), connection);
                 updateStatus("正在连接系统显示辅助服务……");
-            } else if (bridge != null && isCoverHost) attachWhenReady();
+            } else if (bridge != null) {
+                // The daemon UserService may already be bound from a previous Activity.
+                // In that case no new onServiceConnected callback is guaranteed, so
+                // explicitly resume the launcher action instead of leaving the page idle.
+                if (isCoverHost) attachWhenReady();
+                else onMirrorServiceConnected();
+            }
         } catch (Throwable e) {
             bindRequested = false;
             updateStatus("Shizuku 连接失败：" + e.getMessage());
@@ -190,10 +199,14 @@ public final class CoverMirrorActivity extends Activity {
 
     private void onMirrorServiceConnected() {
         if (fixedFoldedLaunch) {
+            if (launcherActionStarted) return;
+            launcherActionStarted = true;
             applyFixedFoldedState();
         } else if (isCoverHost) {
             attachWhenReady();
         } else {
+            if (launcherActionStarted) return;
+            launcherActionStarted = true;
             ICoverMirrorService service = bridge;
             new Thread(() -> {
                 String result;
@@ -234,7 +247,11 @@ public final class CoverMirrorActivity extends Activity {
     /** Run the Samsung state transition off the UI thread, then attach/start the cover mirror. */
     private void applyFixedFoldedState() {
         ICoverMirrorService service = bridge;
-        if (service == null) { updateStatus("系统控制服务尚未连接。"); return; }
+        if (service == null) {
+            launcherActionStarted = false;
+            updateStatus("系统控制服务尚未连接。");
+            return;
+        }
         updateStatus("正在请求 One UI 启用双屏逻辑状态……");
         new Thread(() -> {
             try {
@@ -257,7 +274,10 @@ public final class CoverMirrorActivity extends Activity {
                     main.postDelayed(() -> finish(), 900L);
                 }
             } catch (Exception error) {
-                main.post(() -> updateStatus("固定折叠模式启动失败：" + error.getMessage()));
+                main.post(() -> {
+                    launcherActionStarted = false;
+                    updateStatus("固定折叠模式启动失败：" + error.getMessage());
+                });
             }
         }, "PhoneBridge-device-state").start();
     }
