@@ -47,6 +47,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".DeviceModeActivity"
+            android:exported="false"
+            android:resizeableActivity="true" />
+        <activity
             android:name=".ExternalDesktopActivity"
             android:exported="false"
             android:resizeableActivity="true"

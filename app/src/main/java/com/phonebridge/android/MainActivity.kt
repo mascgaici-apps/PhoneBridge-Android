@@ -64,7 +64,7 @@ class MainActivity : Activity() {
             listOf(
                 "工作模式" to listOf("双屏工作", "单内屏工作", "单外屏工作"),
                 "模式切换" to listOf("根据折叠状态自动切换", "手动切换", "拆除内屏 / 固定折叠设备模式", "切换行为设置"),
-                "显示设置" to listOf("分辨率与显示密度", "刷新率信息", "设备能力诊断")
+                "显示设置" to listOf("分辨率与显示密度", "刷新率信息", "设备能力诊断", "外接显示器桌面")
             )
         )
     )
@@ -178,9 +178,17 @@ class MainActivity : Activity() {
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
                 feature == "显示设备检测" -> showDiagnostics(feature)
             feature == "拆除内屏 / 固定折叠设备模式" -> showFixedFoldedMode()
-            feature == "双屏工作" || feature == "单外屏工作" -> showExternalDesktopChooser(feature)
+            feature == "双屏工作" -> openDeviceModeManager("dual")
+            feature == "单内屏工作" -> openDeviceModeManager("inner")
+            feature == "单外屏工作" -> openDeviceModeManager("cover")
+            feature == "根据折叠状态自动切换" -> openDeviceModeManager("auto")
+            feature == "手动切换" || feature == "切换行为设置" -> openDeviceModeManager("")
+            feature == "外接显示器桌面" -> showExternalDesktopChooser(feature)
+            feature == "分辨率与显示密度" || feature == "刷新率信息" -> showDiagnostics(feature)
+            feature == "外屏直接触控操作" || feature == "外屏作为触控板控制内屏" ||
+                feature == "点击、拖动与滚动" || feature == "外屏显示与触控校准" ->
+                startActivity(Intent(this, CoverMirrorActivity::class.java))
             feature == "无可用内屏时使用外屏" -> showCoverScreenSetup()
-            feature == "外屏显示与触控校准" -> showCoverScreenSetup()
             feature == "配对与连接说明" -> showInformation(
                 feature,
                 "两台手机需要安装 PhoneBridge 并连接同一局域网。先在被控端点击“让本机可被发现”，再把配对密钥、IP 和端口输入控制端完成身份验证。连接成功后会建立 AES-GCM 加密会话；被控端本人确认屏幕共享授权后即可传输 H.264 画面，远程点击、滑动和系统导航需要被控端启用 PhoneBridge 无障碍服务。"
@@ -454,7 +462,7 @@ class MainActivity : Activity() {
     private fun showExternalDesktopChooser(mode: String) {
         root = baseLayout()
         addBackButton()
-        root.addView(text(if (mode == "单外屏工作") "外接屏单屏桌面" else "双屏工作 / 外接屏桌面", 22f, true))
+        root.addView(text("外接显示器桌面", 22f, true))
         root.addView(text(
             "选择系统当前识别到的外接显示器，在该屏启动 PhoneBridge 桌面启动器。桌面提供应用列表和底部任务栏，可把兼容的应用启动到外接屏。此功能是 DeX 风格桌面入口，不是三星原生 DeX；应用窗口形态仍由 One UI / Android 的多窗口策略决定。“单外屏工作”目前只把桌面和新启动应用放到外接屏，不会强制关闭 Android 主显示器。",
             14f, false
@@ -509,6 +517,12 @@ class MainActivity : Activity() {
         val explicitExternal = name.contains("hdmi") || name.contains("displayport") ||
             name.contains("usb") || name.contains("wireless") || name.contains("cast")
         return explicitExternal || ratio >= 1.45f
+    }
+
+    private fun openDeviceModeManager(mode: String) {
+        val intent = Intent(this, DeviceModeActivity::class.java)
+        if (mode.isNotBlank()) intent.putExtra(DeviceModeActivity.EXTRA_REQUESTED_MODE, mode)
+        startActivity(intent)
     }
 
     private fun showFixedFoldedMode() {
@@ -592,7 +606,7 @@ class MainActivity : Activity() {
     }
 
     private fun displayModeExplanation(feature: String): String = when (feature) {
-        "根据折叠状态自动切换" -> "设备若向普通应用开放铰链角度传感器，可读取折叠状态；真正切换内外屏仍需系统或厂商显示接口。"
+        "根据折叠状态自动切换" -> "选择此模式会清除 PhoneBridge 的临时设备状态覆盖，把折叠与内外屏切换交还 One UI。应用不会伪称能够绕过三星的系统折叠策略。"
         "分辨率与显示密度" -> "当前版本提供只读设备显示诊断。修改系统分辨率 / DPI 通常需要 ADB、系统权限或厂商授权。"
         "刷新率信息" -> "刷新率读取与可选模式检测将按设备公开的 Display.Mode 能力实现；应用不能保证强制设置所有设备的刷新率。"
         else -> "模式入口已归入屏幕工作模式。当前应用可读取部分显示能力，但切换物理显示路由通常需要系统或厂商权限。"

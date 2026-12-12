@@ -146,50 +146,49 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
      * alive while enabling the Flex Window; "cover" requests the closed-cover state.
      */
     @Override public String setDeviceState(String mode) {
-        if ("main".equals(mode)) return resetDeviceState();
-        if (!"dual".equals(mode) && !"cover".equals(mode)) return "ERROR: 不支持的设备状态：" + mode;
+        if ("main".equals(mode) || "auto".equals(mode)) return resetDeviceState();
+        if (!"dual".equals(mode) && !"inner".equals(mode) && !"cover".equals(mode)) {
+            return "ERROR: 不支持的设备状态：" + mode;
+        }
         synchronized (deviceStateLock) {
-            // Stop any previous reapply loop while holding the transition lock so
-            // concurrent mode changes cannot resurrect an older fold state.
-            stopKeepDualMode();
             String states = run("/system/bin/cmd", "device_state", "print-states");
             if (!states.startsWith("exit=0")) return "ERROR: 无法读取系统折叠状态：" + states;
-            java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(
-                    "identifier\\s*=\\s*(\\d+)\\s*,\\s*name\\s*=\\s*'([^']+)'");
-            java.util.regex.Matcher matcher = pattern.matcher(states);
-            String targetId = null;
-            String fallbackId = null;
-            while (matcher.find()) {
-                String id = matcher.group(1);
-                String name = matcher.group(2).toUpperCase(java.util.Locale.ROOT);
-                if ("dual".equals(mode)) {
-                    if ("CONCURRENT_INNER_DEFAULT".equals(name)) { targetId = id; break; }
-                    if (fallbackId == null && name.startsWith("CONCURRENT") && name.contains("INNER")) fallbackId = id;
-                } else if ("CLOSED".equals(name) || "FOLDED".equals(name)) {
-                    targetId = id;
-                    break;
-                }
+            String targetId = DeviceStateSelectionPolicy.findTargetStateId(states, mode);
+            if (targetId == null) {
+                String requested = "dual".equals(mode) ? "CONCURRENT_INNER_DEFAULT"
+                        : ("inner".equals(mode) ? "OPENED/OPEN/UNFOLDED" : "CLOSED/FOLDED");
+                return "ERROR: 当前 One UI 未报告所需的 " + requested
+                        + " 状态；未修改系统状态。\n" + states;
             }
-            if (targetId == null) targetId = fallbackId;
-            if (targetId == null) return "ERROR: 当前 One UI 未报告所需的 " +
-                    ("dual".equals(mode) ? "CONCURRENT_INNER_DEFAULT" : "CLOSED/FOLDED") +
-                    " 状态；未修改系统状态。\n" + states;
+
+            // Do not stop an existing dual-state keep-alive until the requested
+            // target has been confirmed as a state this firmware actually exposes.
+            String previousDualState = keepDualMode ? keepDualStateId : null;
+            stopKeepDualMode();
             String changed = run("/system/bin/cmd", "device_state", "state", targetId);
-            if (!changed.startsWith("exit=0")) return "ERROR: 系统拒绝切换设备状态：" + changed;
+            if (!changed.startsWith("exit=0")) {
+                if (previousDualState != null) startKeepDualMode(previousDualState);
+                return "ERROR: 系统拒绝切换设备状态：" + changed;
+            }
             try { Thread.sleep(700L); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return "ERROR: 状态切换等待被中断"; }
+            catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "ERROR: 状态切换等待被中断";
+            }
             String current = run("/system/bin/cmd", "device_state", "print-state");
             String currentValue = current.contains("\n")
                     ? current.substring(current.indexOf("\n") + 1).trim() : current.trim();
             if (!current.startsWith("exit=0") || !targetId.equals(currentValue)) {
+                if (previousDualState != null && previousDualState.equals(currentValue)) {
+                    startKeepDualMode(previousDualState);
+                }
                 return "ERROR: 已请求状态 " + targetId + "，但系统当前报告：" + current;
             }
             if ("dual".equals(mode)) startKeepDualMode(targetId);
-            return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。" +
-                    ("dual".equals(mode) ? "；已启用唤醒后自动恢复双屏状态。" : "");
+            return "OK: 已切换到 " + targetId + "（" + mode + "）；系统已确认。"
+                    + ("dual".equals(mode) ? "；已启用唤醒后自动恢复双屏状态。" : "");
         }
     }
-
     /** Clears both runtime and base-state overrides; reboot also clears these volatile overrides. */
     @Override public String resetDeviceState() {
         synchronized (deviceStateLock) {

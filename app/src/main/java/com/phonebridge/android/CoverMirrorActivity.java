@@ -935,15 +935,9 @@ public class CoverMirrorActivity extends Activity {
     }
 
     private float[] mapToSource(float x, float y) {
-        if (surface == null || sourceWidth <= 0 || sourceHeight <= 0) return null;
-        float scale = Math.min(surface.getWidth() / (float) sourceWidth, surface.getHeight() / (float) sourceHeight);
-        float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
-        float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
-        if (x < offsetX || x >= offsetX + sourceWidth * scale || y < offsetY || y >= offsetY + sourceHeight * scale) return null;
-        return new float[]{
-                Math.max(0f, Math.min(sourceWidth - 1f, (x - offsetX) / scale)),
-                Math.max(0f, Math.min(sourceHeight - 1f, (y - offsetY) / scale))
-        };
+        if (surface == null) return null;
+        return CoverTouchGeometry.mapToSource(
+                x, y, surface.getWidth(), surface.getHeight(), sourceWidth, sourceHeight);
     }
     private boolean handleTouch(MotionEvent event) {
         if (bridge == null || sourceWidth <= 0 || sourceHeight <= 0) return true;
@@ -959,7 +953,7 @@ public class CoverMirrorActivity extends Activity {
                 downInsideImage = false;
                 return true;
             }
-            downX = event.getX(); downY = event.getY(); downAt = System.currentTimeMillis();
+            downX = event.getX(); downY = event.getY(); downAt = android.os.SystemClock.elapsedRealtime();
             gestureSourceWidth = sourceWidth;
             gestureSourceHeight = sourceHeight;
             gestureSourceRotation = sourceRotation;
@@ -1018,18 +1012,12 @@ public class CoverMirrorActivity extends Activity {
                 // A swipe may legitimately leave the letterboxed image area.
                 // Clamp only its endpoint to the nearest image edge; do not map
                 // the blank sidebars themselves into arbitrary source coordinates.
-                float scale = Math.min(surface.getWidth() / (float) sourceWidth,
-                        surface.getHeight() / (float) sourceHeight);
-                float offsetX = (surface.getWidth() - sourceWidth * scale) / 2f;
-                float offsetY = (surface.getHeight() - sourceHeight * scale) / 2f;
-                float right = offsetX + sourceWidth * scale;
-                float bottom = offsetY + sourceHeight * scale;
-                float clampedX = Math.max(offsetX, Math.min(right - 0.5f, event.getX()));
-                float clampedY = Math.max(offsetY, Math.min(bottom - 0.5f, event.getY()));
-                to = mapToSource(clampedX, clampedY);
+                to = CoverTouchGeometry.clampToSource(
+                        event.getX(), event.getY(), surface.getWidth(), surface.getHeight(),
+                        sourceWidth, sourceHeight);
             }
             if (to == null) return true;
-            long elapsed = System.currentTimeMillis() - downAt;
+            long elapsed = android.os.SystemClock.elapsedRealtime() - downAt;
             double distance = Math.max(maxTouchDistance, Math.hypot(event.getX() - downX, event.getY() - downY));
             final int targetX = Math.round(to[0]);
             final int targetY = Math.round(to[1]);
