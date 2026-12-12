@@ -41,6 +41,9 @@ public class CoverMirrorActivity extends Activity {
     private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
     // Shared between the Activity thread, Shizuku callbacks, and mirror/input workers.
     private static volatile ICoverMirrorService bridge;
+    private static volatile IBinder bridgeBinder;
+    private static final Object bridgeLock = new Object();
+    private static volatile IBinder.DeathRecipient bridgeDeathRecipient;
     private static volatile boolean bindRequested;
     // Shizuku keeps daemon UserServices alive beyond an Activity. A process-wide
     // connection must therefore never capture an Activity strongly.
@@ -125,28 +128,86 @@ public class CoverMirrorActivity extends Activity {
         }
     };
 
-    private static final ServiceConnection connection = new ServiceConnection() {
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            bridge = ICoverMirrorService.Stub.asInterface(binder);
-            bindRequested = false;
-            CoverMirrorActivity host = activeHost.get();
-            if (host != null) {
-                host.reconnectAttempts = 0;
-                host.main.removeCallbacks(host.reconnectService);
-                host.onMirrorServiceConnected();
-            }
-        }
-        @Override public void onServiceDisconnected(ComponentName name) {
+    private static void clearBridgeIfCurrent(IBinder deadBinder) {
+        CoverMirrorActivity host;
+        synchronized (bridgeLock) {
+            if (deadBinder != null && bridgeBinder != deadBinder) return;
+            if (deadBinder == null && bridgeBinder != null && bridgeBinder.isBinderAlive()) return;
+            IBinder oldBinder = bridgeBinder;
+            IBinder.DeathRecipient oldRecipient = bridgeDeathRecipient;
+            bridgeBinder = null;
+            bridgeDeathRecipient = null;
             bridge = null;
             bindRequested = false;
-            CoverMirrorActivity host = activeHost.get();
-            if (host != null) {
+            if (oldBinder != null && oldRecipient != null) {
+                try { oldBinder.unlinkToDeath(oldRecipient, 0); }
+                catch (Throwable ignored) { }
+            }
+        }
+        host = activeHost.get();
+        if (host != null) {
+            host.main.post(() -> {
+                if (activeHost.get() != host) return;
                 host.mirrorGeometryReady = false;
                 host.updateStatus("系统显示辅助服务连接已中断，正在尝试重新连接……");
                 host.reconnectAttempts = 0;
                 host.main.removeCallbacks(host.reconnectService);
                 if (host.hostResumed) host.main.postDelayed(host.reconnectService, 1200L);
+            });
+        }
+    }
+
+    private static final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (binder == null || !binder.isBinderAlive()) {
+                clearBridgeIfCurrent(binder);
+                return;
             }
+            boolean accepted = false;
+            synchronized (bridgeLock) {
+                if (!binder.isBinderAlive()) return;
+                if (bridgeBinder == binder && bridge != null) {
+                    bindRequested = false;
+                    accepted = true;
+                } else {
+                    IBinder oldBinder = bridgeBinder;
+                    IBinder.DeathRecipient oldRecipient = bridgeDeathRecipient;
+                    if (oldBinder != null && oldRecipient != null) {
+                        try { oldBinder.unlinkToDeath(oldRecipient, 0); }
+                        catch (Throwable ignored) { }
+                    }
+                    final IBinder connectedBinder = binder;
+                    IBinder.DeathRecipient recipient = () -> clearBridgeIfCurrent(connectedBinder);
+                    try {
+                        binder.linkToDeath(recipient, 0);
+                        bridgeBinder = binder;
+                        bridgeDeathRecipient = recipient;
+                        bridge = ICoverMirrorService.Stub.asInterface(binder);
+                        bindRequested = false;
+                        accepted = bridge != null;
+                    } catch (android.os.RemoteException alreadyDead) {
+                        bridgeBinder = null;
+                        bridgeDeathRecipient = null;
+                        bridge = null;
+                        bindRequested = false;
+                    }
+                }
+            }
+            if (!accepted) return;
+            CoverMirrorActivity host = activeHost.get();
+            if (host != null) {
+                host.main.post(() -> {
+                    if (activeHost.get() != host || bridgeBinder != binder) return;
+                    host.reconnectAttempts = 0;
+                    host.main.removeCallbacks(host.reconnectService);
+                    host.onMirrorServiceConnected();
+                });
+            }
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            // Shizuku may deliver a delayed disconnect after a replacement Binder
+            // has already connected. Never clear a still-live current Binder.
+            clearBridgeIfCurrent(null);
         }
     };
     private final Shizuku.OnBinderReceivedListener binderListener = () -> bindUserService();
