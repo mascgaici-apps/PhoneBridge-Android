@@ -221,7 +221,13 @@ public final class CoverMirrorActivity extends Activity {
                 String finalResult = result;
                 main.post(() -> {
                     updateStatus(finalResult);
-                    main.postDelayed(CoverMirrorActivity.this::finish, 500L);
+                    if (finalResult.startsWith("已请求在外屏启动系统画面镜像窗口。")) {
+                        main.postDelayed(CoverMirrorActivity.this::finish, 500L);
+                    } else {
+                        // Keep the launcher visible after a failed request so the
+                        // user can read the reason and retry without reopening the page.
+                        launcherActionStarted = false;
+                    }
                 });
             }, "PhoneBridge-cover-launch").start();
         }
