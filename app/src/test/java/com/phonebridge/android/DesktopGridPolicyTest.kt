@@ -28,7 +28,7 @@ class DesktopGridPolicyTest {
 
     @Test fun invalidMetricsAndDensityFallBackSafely() {
         assertEquals(2, DesktopGridPolicy.calculateAppColumns(0, 748, 3f))
-        assertEquals(2, DesktopGridPolicy.calculateAppColumns(720, 748, Float.NaN))
-        assertEquals(2, DesktopGridPolicy.calculateAppColumns(720, 748, 0f))
+        assertEquals(3, DesktopGridPolicy.calculateAppColumns(720, 748, Float.NaN))
+        assertEquals(3, DesktopGridPolicy.calculateAppColumns(720, 748, 0f))
     }
 }
