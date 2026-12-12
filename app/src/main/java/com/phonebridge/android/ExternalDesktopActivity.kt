@@ -24,6 +24,7 @@ class ExternalDesktopActivity : Activity() {
     private var desktopDisplayId = 0
     private lateinit var status: TextView
     private lateinit var appContainer: LinearLayout
+    private var appScroll: ScrollView? = null
     private var displayManager: DisplayManager? = null
     private var listenerRegistered = false
     private var appColumns = 5
@@ -94,17 +95,19 @@ class ExternalDesktopActivity : Activity() {
         }
         val displayStatus = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · ${appColumns}列 · DeX 风格桌面（非三星原生 DeX）"
         if (densityChanged && ::status.isInitialized) {
-            // Rebuild dimensions after a density switch; merely changing dp() would
-            // leave existing padding and button heights measured at the old density.
-            buildDesktop()
+            // Rebuild dimensions after a density switch, but preserve the user's
+            // position in the app list instead of jumping back to the first row.
+            val restoreScrollY = appScroll?.scrollY ?: 0
+            buildDesktop(restoreScrollY)
             status.text = displayStatus
             return
         }
+        // Display-change callbacks can be frequent (rotation, refresh-rate, mode
+        // updates). Updating the status is cheap; re-querying every launcher app is not.
         status.text = displayStatus
-        if (::appContainer.isInitialized) populateApps()
     }
 
-    private fun buildDesktop() {
+    private fun buildDesktop(restoreScrollY: Int = 0) {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
@@ -133,8 +136,10 @@ class ExternalDesktopActivity : Activity() {
 
         appContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply {
+            isFillViewport = true
             addView(appContainer)
         }
+        appScroll = scroll
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val taskbar = LinearLayout(this).apply {
@@ -151,6 +156,9 @@ class ExternalDesktopActivity : Activity() {
         root.addView(taskbar, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         populateApps()
+        if (restoreScrollY > 0) {
+            scroll.post { scroll.scrollTo(0, restoreScrollY) }
+        }
     }
 
     private fun populateApps() {
