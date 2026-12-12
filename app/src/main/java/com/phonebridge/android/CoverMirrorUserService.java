@@ -351,10 +351,17 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     }
     /** SurfaceControl.isValid() is a public API from API 29; keep the minSdk 26
      * build lint-clean while using reflection consistently with the hidden mirror API. */
-    private boolean isSurfaceControlValid(Object surfaceControl) throws Exception {
+    private boolean isSurfaceControlValid(Object surfaceControl) {
         if (surfaceControl == null) return false;
-        Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
-        return (Boolean) surfaceControlClass.getMethod("isValid").invoke(surfaceControl);
+        try {
+            Class<?> surfaceControlClass = Class.forName("android.view.SurfaceControl");
+            return (Boolean) surfaceControlClass.getMethod("isValid").invoke(surfaceControl);
+        } catch (Throwable error) {
+            // If validity cannot be established, fail closed and let the caller
+            // report/clean up rather than treating an unknown handle as usable.
+            Log.w(TAG, "Unable to verify SurfaceControl validity", error);
+            return false;
+        }
     }
 
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
