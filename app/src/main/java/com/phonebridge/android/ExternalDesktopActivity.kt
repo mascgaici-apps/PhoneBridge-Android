@@ -29,6 +29,8 @@ class ExternalDesktopActivity : Activity() {
     private var listenerRegistered = false
     private var appColumns = 5
     private var desktopDensity = 1f
+    private var desktopWidthPixels = 0
+    private var desktopHeightPixels = 0
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -83,27 +85,33 @@ class ExternalDesktopActivity : Activity() {
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
         val previousDensity = desktopDensity
+        val previousWidth = desktopWidthPixels
+        val previousHeight = desktopHeightPixels
         desktopDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+        desktopWidthPixels = metrics.widthPixels
+        desktopHeightPixels = metrics.heightPixels
         val densityChanged = kotlin.math.abs(previousDensity - desktopDensity) > 0.001f
         val widthDp = metrics.widthPixels / desktopDensity
-        appColumns = when {
+        val newColumns = when {
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
             metrics.widthPixels > metrics.heightPixels && widthDp >= 1150f -> 7
             metrics.widthPixels > metrics.heightPixels -> 6
             widthDp >= 900f -> 5
             else -> 4
         }
+        val columnsChanged = newColumns != appColumns
+        appColumns = newColumns
+        val dimensionsChanged = previousWidth != metrics.widthPixels || previousHeight != metrics.heightPixels
         val displayStatus = "外接显示器 ID $desktopDisplayId · ${metrics.widthPixels} × ${metrics.heightPixels} · ${display.refreshRate.toInt()}Hz · ${appColumns}列 · DeX 风格桌面（非三星原生 DeX）"
-        if (densityChanged && ::status.isInitialized) {
-            // Rebuild dimensions after a density switch, but preserve the user's
-            // position in the app list instead of jumping back to the first row.
+        if ((densityChanged || dimensionsChanged || columnsChanged) && ::status.isInitialized) {
+            // Rotation and display-mode changes can alter the usable grid even when
+            // density stays constant. Preserve the current list position on rebuild.
             val restoreScrollY = appScroll?.scrollY ?: 0
             buildDesktop(restoreScrollY)
             status.text = displayStatus
             return
         }
-        // Display-change callbacks can be frequent (rotation, refresh-rate, mode
-        // updates). Updating the status is cheap; re-querying every launcher app is not.
+        // Refresh-rate-only callbacks do not require re-querying launcher apps.
         status.text = displayStatus
     }
 
@@ -258,6 +266,16 @@ class ExternalDesktopActivity : Activity() {
         @Suppress("DEPRECATION")
         target.getRealMetrics(metrics)
         desktopDensity = (metrics.densityDpi.takeIf { it > 0 } ?: resources.displayMetrics.densityDpi).coerceAtLeast(1) / 160f
+        desktopWidthPixels = metrics.widthPixels
+        desktopHeightPixels = metrics.heightPixels
+        val widthDp = metrics.widthPixels / desktopDensity
+        appColumns = when {
+            metrics.widthPixels > metrics.heightPixels && widthDp >= 1500f -> 8
+            metrics.widthPixels > metrics.heightPixels && widthDp >= 1150f -> 7
+            metrics.widthPixels > metrics.heightPixels -> 6
+            widthDp >= 900f -> 5
+            else -> 4
+        }
     }
 
     /** All launcher dimensions must use the target display density, not the host activity density. */
