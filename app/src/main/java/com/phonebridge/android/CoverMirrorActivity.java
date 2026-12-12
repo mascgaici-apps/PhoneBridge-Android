@@ -91,6 +91,8 @@ public class CoverMirrorActivity extends Activity {
     private int hostDisplayId = Display.INVALID_DISPLAY;
     // Display ID discovered while Shizuku is reconnecting; consumed once the service returns.
     private volatile int pendingCoverDisplayId = Display.INVALID_DISPLAY;
+    // Invalidates delayed display-recovery work when a panel disappears or is re-added.
+    private volatile int displayRecoveryGeneration;
     private boolean downInsideImage;
     private boolean hostResumed;
     private boolean displayListenerRegistered;
@@ -124,37 +126,65 @@ public class CoverMirrorActivity extends Activity {
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) {
             if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+            // Reserve a generation immediately: a later removal invalidates this
+            // callback even if its main-thread work has not started yet.
+            final int recoveryGeneration = ++displayRecoveryGeneration;
             // A Flex Window can return with a different logical Display ID after
             // disconnect/reconnect. Rediscover it instead of retrying the stale ID.
             main.post(() -> {
-                if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+                if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY
+                        || recoveryGeneration != displayRecoveryGeneration) return;
                 int recoveredDisplayId = findCoverDisplayId();
                 if (recoveredDisplayId <= 0) return;
                 hostDisplayId = recoveredDisplayId;
                 pendingCoverDisplayId = recoveredDisplayId;
                 updateStatus("检测到外屏重新连接，正在恢复镜像窗口……");
-                ICoverMirrorService service = bridge;
+                final ICoverMirrorService service = bridge;
                 if (service == null) {
                     scheduleReconnect(500L);
                     return;
                 }
                 pendingCoverDisplayId = Display.INVALID_DISPLAY;
-                new Thread(() -> {
-                    try {
-                        String result = service.startCoverMirror(recoveredDisplayId);
-                        main.post(() -> {
-                            if (isCoverHost && hostDisplayId == recoveredDisplayId) {
-                                updateStatus(result);
-                                if (result != null && result.startsWith("已请求")) {
-                                    main.removeCallbacks(refreshMirror);
-                                    main.postDelayed(refreshMirror, 350L);
+                try {
+                    // Serialize the relaunch behind onDisplayRemoved's detach and
+                    // ahead of any Surface-created attach. A free-running Thread here
+                    // could race the process-wide mirror queue and let stale cleanup
+                    // remove the newly attached layer.
+                    mirrorQueue.execute(() -> {
+                        if (activeHost.get() != CoverMirrorActivity.this
+                                || activeHostEpoch != hostEpoch
+                                || recoveryGeneration != displayRecoveryGeneration
+                                || hostDisplayId != recoveredDisplayId) return;
+                        try {
+                            String result = service.startCoverMirror(recoveredDisplayId);
+                            main.post(() -> {
+                                if (isCoverHost && activeHost.get() == CoverMirrorActivity.this
+                                        && recoveryGeneration == displayRecoveryGeneration
+                                        && hostDisplayId == recoveredDisplayId) {
+                                    updateStatus(result);
+                                    if (result != null && result.startsWith("已请求")) {
+                                        main.removeCallbacks(refreshMirror);
+                                        main.postDelayed(refreshMirror, 350L);
+                                    }
                                 }
-                            }
-                        });
-                    } catch (Exception error) {
-                        main.post(() -> updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage()));
-                    }
-                }, "PhoneBridge-cover-display-recovery").start();
+                            });
+                        } catch (Exception error) {
+                            main.post(() -> {
+                                if (recoveryGeneration == displayRecoveryGeneration
+                                        && isCoverHost && hostDisplayId == recoveredDisplayId) {
+                                    pendingCoverDisplayId = recoveredDisplayId;
+                                    updateStatus("外屏已重新出现，但镜像窗口恢复失败：" + error.getMessage());
+                                    scheduleReconnect(1000L);
+                                }
+                            });
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                    pendingCoverDisplayId = recoveredDisplayId;
+                    updateStatus("外屏已重新出现，但恢复任务未能排队；正在重试……");
+                    scheduleReconnect(1000L);
+                    Log.w("PhoneBridgeMirror", "Mirror queue rejected display recovery", rejected);
+                }
             });
         }
         @Override public void onDisplayRemoved(int displayId) {
@@ -162,6 +192,8 @@ public class CoverMirrorActivity extends Activity {
             // Do not finish immediately: the cover panel may re-enumerate under a
             // different logical ID. Keep listening and wait for onDisplayAdded.
             hostDisplayId = Display.INVALID_DISPLAY;
+            displayRecoveryGeneration++;
+            pendingCoverDisplayId = Display.INVALID_DISPLAY;
             mirrorGeometryReady = false;
             surfaceReady = false;
             surfaceGeneration++;
