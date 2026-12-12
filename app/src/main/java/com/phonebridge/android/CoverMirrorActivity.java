@@ -99,20 +99,23 @@ public class CoverMirrorActivity extends Activity {
     private final Runnable reconnectService = new Runnable() {
         @Override public void run() {
             if (!hostResumed || bridge != null) return;
-            if (reconnectAttempts >= 5) {
-                updateStatus("系统显示辅助服务暂时无法恢复连接。请确认 Shizuku 正在运行，然后点击重新连接。");
-                return;
-            }
             reconnectAttempts++;
             if (!Shizuku.pingBinder()) {
-                updateStatus("Shizuku 当前不可用，正在等待服务恢复……（" + reconnectAttempts + "/5）");
+                updateStatus("Shizuku 当前不可用，正在等待服务恢复……（第 " + reconnectAttempts + " 次尝试）");
             } else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 updateStatus("Shizuku 权限已失效，请重新授权后连接系统显示服务。");
                 return;
             } else {
                 bindUserService();
             }
-            if (bridge == null && hostResumed) main.postDelayed(this, 2000L);
+            // Keep recovering while the cover host remains visible. A short outage
+            // should not permanently disable recovery after five attempts; exponential
+            // backoff limits background work and caps the retry interval at 30 seconds.
+            if (bridge == null && hostResumed) {
+                long retryDelay = Math.min(30000L,
+                        2000L << Math.min(4, Math.max(0, reconnectAttempts - 1)));
+                main.postDelayed(this, retryDelay);
+            }
         }
     };
     private final Runnable refreshMirror = () -> attachWhenReady();
