@@ -60,6 +60,9 @@ public final class CoverMirrorActivity extends Activity {
     private LinearLayout mirrorRoot;
     private TextView status;
     private boolean isCoverHost;
+    // Track this Activity's Shizuku callback registration so destroyed Activities
+    // cannot remain retained by the process-wide UserService connection.
+    private boolean userServiceConnectionRegistered;
     private boolean fixedFoldedLaunch;
     private boolean surfaceReady;
     private float downX, downY;
@@ -162,10 +165,15 @@ public final class CoverMirrorActivity extends Activity {
             }
             if (bridge == null && !bindRequested) {
                 bindRequested = true;
+                userServiceConnectionRegistered = true;
                 Shizuku.bindUserService(userServiceArgs(), connection);
                 updateStatus("正在连接系统显示辅助服务……");
             } else if (bridge != null && isCoverHost) attachWhenReady();
-        } catch (Throwable e) { bindRequested = false; updateStatus("Shizuku 连接失败：" + e.getMessage()); }
+        } catch (Throwable e) {
+            bindRequested = false;
+            userServiceConnectionRegistered = false;
+            updateStatus("Shizuku 连接失败：" + e.getMessage());
+        }
     }
 
     private void buildLauncherUi() {
@@ -605,6 +613,20 @@ public final class CoverMirrorActivity extends Activity {
         }
         mirrorQueue.shutdown();
         inputQueue.shutdownNow();
+        if (userServiceConnectionRegistered) {
+            try {
+                // remove=false unregisters this Activity's callback but deliberately
+                // leaves the daemon UserService alive for the dual-display keep-alive.
+                Shizuku.unbindUserService(userServiceArgs(), connection, false);
+            } catch (Throwable error) {
+                Log.w("PhoneBridgeMirror", "Unable to unregister Shizuku callback", error);
+            }
+            userServiceConnectionRegistered = false;
+        }
+        // Never carry a Binder from a destroyed host into the next Activity instance;
+        // the next host will bind to the still-running daemon and receive a fresh callback.
+        bridge = null;
+        bindRequested = false;
         super.onDestroy();
     }
 }
