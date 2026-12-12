@@ -172,8 +172,7 @@ class MainActivity : Activity() {
         when {
             feature == "扫描局域网设备" -> showPeerDiscovery()
             feature == "查看已连接设备画面" -> startActivity(Intent(this, ScreenViewerActivity::class.java))
-            feature == "内屏投射到外屏" ->
-                startActivity(Intent(this, CoverMirrorActivity::class.java))
+            feature == "内屏投射到外屏" -> showCoverProjectionChooser()
             feature == "开启被控手机远程触控权限" -> startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
             feature == "请求屏幕共享授权" -> requestProjection()
             feature == "连接状态与诊断" || feature == "设备能力诊断" ||
@@ -350,13 +349,108 @@ class MainActivity : Activity() {
         root.addView(text("方式一：设置 → 高级功能 → 实验室 → 外屏可用的应用（不同 One UI 版本名称可能不同），启用 PhoneBridge。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
         root.addView(text("方式二：安装 Good Lock，在 Life Up → MultiStar → I ♡ Galaxy Foldable → Launcher Widget 中启用启动器，并把 PhoneBridge 加入外屏启动列表。", 14f, false).apply { setPadding(0, 0, 0, dp(8)) })
         root.addView(Button(this).apply {
-            text = "启动内屏画面镜像到外屏"
+            text = "选择外屏投射模式"
             isAllCaps = false
-            setOnClickListener { startActivity(Intent(this@MainActivity, CoverMirrorActivity::class.java)) }
+            setOnClickListener { showCoverProjectionChooser() }
         })
         root.addView(text("镜像需要 Shizuku 正在运行并已授权。此入口不会代替系统开机画面，也不能保证绕过 One UI 的安全窗口限制；拆除内屏后的完整接管仍需在目标设备上实测。", 13f, false).apply { setPadding(0, dp(8), 0, 0) })
         setContentView(ScrollView(this).apply { addView(root) })
     }
+
+    private fun showCoverProjectionChooser() {
+        root = baseLayout()
+        addBackButton()
+        root.addView(text("选择外屏投射模式", 22f, true))
+        root.addView(text(
+            "把手机原本的主屏工作内容带到 Z Flip 外屏。你可以保留 Android 原生界面，也可以改用 PhoneBridge 桌面。两种模式都需要系统允许目标 Activity / 镜像层显示在 Flex Window 上。",
+            14f, false
+        ).apply { setPadding(0, dp(8), 0, dp(14)) })
+
+        root.addView(text("模式一：原生系统画面", 17f, true))
+        root.addView(text(
+            "将默认逻辑屏幕（Display 0）的当前画面等比例镜像到外屏，保留原有 Android 系统界面和应用外观。需要 Shizuku 授权；外屏触控通过坐标映射尝试转发到逻辑屏幕。",
+            13f, false
+        ).apply { setPadding(0, dp(5), 0, dp(8)) })
+        root.addView(Button(this).apply {
+            text = "启动原生系统画面投射"
+            isAllCaps = false
+            setOnClickListener { startActivity(Intent(this@MainActivity, CoverMirrorActivity::class.java)) }
+        })
+
+        root.addView(text("模式二：PhoneBridge DeX 桌面", 17f, true).apply { setPadding(0, dp(18), 0, 0) })
+        root.addView(text(
+            "在 Flex Window 上直接显示 PhoneBridge 桌面、应用列表和任务栏。桌面按外屏自己的分辨率与密度排版，不把原内屏长条画面拉伸成方形。兼容应用会尝试在外屏启动；是否允许由 One UI 的显示与多窗口策略决定。",
+            13f, false
+        ).apply { setPadding(0, dp(5), 0, dp(8)) })
+
+        val coverDisplays = findCoverProjectionDisplays()
+        if (coverDisplays.isEmpty()) {
+            root.addView(text(
+                "目前没有可靠识别到 Flex Window 显示器，因此暂时不能安全地把桌面指定到外屏。请先查看“显示设备检测”；不要把 USB-C 便携屏误选为手机外屏。",
+                13f, false
+            ).apply { setPadding(0, dp(6), 0, dp(8)) })
+        } else {
+            coverDisplays.forEach { display ->
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                display.getRealMetrics(metrics)
+                root.addView(Button(this).apply {
+                    text = "在 \${display.name} 启动 DeX 桌面 · \${metrics.widthPixels} × \${metrics.heightPixels}"
+                    isAllCaps = false
+                    setOnClickListener {
+                        val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            .putExtra(EXTRA_COVER_DESKTOP, true)
+                        try {
+                            val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
+                            startActivity(intent, options.toBundle())
+                        } catch (error: Exception) {
+                            showInformation(
+                                "外屏 DeX 桌面启动失败",
+                                "One UI 未允许 PhoneBridge 在 Flex Window 启动桌面：\${error.localizedMessage ?: "系统显示策略限制"}。原生镜像模式仍可单独尝试。"
+                            )
+                        }
+                    }
+                })
+            }
+        }
+        root.addView(text(
+            "说明：这里的 DeX 是 PhoneBridge 自己的桌面，不是三星原生 DeX。桌面 Activity 可以请求运行在外屏，但 Android / One UI 可能限制第三方应用在该显示器启动，或限制部分应用窗口。原生系统镜像和 DeX 桌面是两条不同路径，可以分别选择。",
+            12f, false
+        ).apply { setPadding(0, dp(12), 0, 0) })
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    /** Prefer named Flex panels; otherwise accept only a compact smaller secondary display. */
+    private fun findCoverProjectionDisplays(): List<Display> {
+        val manager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        val primary = manager.getDisplay(Display.DEFAULT_DISPLAY) ?: return emptyList()
+        val primaryMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        primary.getRealMetrics(primaryMetrics)
+        val primaryArea = primaryMetrics.widthPixels.toLong() * primaryMetrics.heightPixels.toLong()
+        return manager.displays.mapNotNull { display ->
+            if (display.displayId == Display.DEFAULT_DISPLAY) return@mapNotNull null
+            val name = display.name?.lowercase(java.util.Locale.ROOT) ?: ""
+            if (name.contains("hdmi") || name.contains("displayport") || name.contains("usb") ||
+                name.contains("wireless") || name.contains("cast") || name.contains("virtual") ||
+                name.contains("overlay")) return@mapNotNull null
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+            if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) return@mapNotNull null
+            val area = metrics.widthPixels.toLong() * metrics.heightPixels.toLong()
+            val ratio = maxOf(metrics.widthPixels, metrics.heightPixels).toFloat() /
+                minOf(metrics.widthPixels, metrics.heightPixels).toFloat()
+            val namedCover = name.contains("cover") || name.contains("flex") || name.contains("sub display")
+            val compactSecondary = area < primaryArea && ratio <= 1.45f
+            if (namedCover || compactSecondary) display else null
+        }.sortedByDescending { display ->
+            val name = display.name?.lowercase(java.util.Locale.ROOT) ?: ""
+            if (name.contains("cover") || name.contains("flex") || name.contains("sub display")) 2 else 1
+        }
+    }
+
     private fun showExternalDesktopChooser(mode: String) {
         root = baseLayout()
         addBackButton()
@@ -516,6 +610,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_OPEN_MODULE = "com.phonebridge.android.OPEN_MODULE"
+        const val EXTRA_COVER_DESKTOP = "com.phonebridge.android.COVER_DESKTOP"
         private const val REQUEST_MEDIA_PROJECTION = 4102
     }
 }
