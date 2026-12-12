@@ -678,11 +678,12 @@ public class CoverMirrorActivity extends Activity {
         }
         boolean displayChanged = newDisplayId != hostDisplayId;
         boolean wasCoverHost = isCoverHost;
+        boolean nowCoverHost = newDisplayId != Display.DEFAULT_DISPLAY
+                || intent.getBooleanExtra("phonebridge_cover_host", false);
         fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
-        if (displayChanged) {
+        if (displayChanged || nowCoverHost != wasCoverHost) {
             hostDisplayId = newDisplayId;
-            isCoverHost = newDisplayId != Display.DEFAULT_DISPLAY
-                    || intent.getBooleanExtra("phonebridge_cover_host", false);
+            isCoverHost = nowCoverHost;
             mirrorGeometryReady = false;
             if (isCoverHost && !wasCoverHost) {
                 // A singleTask launcher can be reused for a request targeted at the
@@ -690,6 +691,14 @@ public class CoverMirrorActivity extends Activity {
                 // ID would leave the launcher page without a Surface to mirror into.
                 buildMirrorUi();
             } else if (!isCoverHost && wasCoverHost) {
+                // Invalidate every queued attach from the former cover role before
+                // rebuilding the launcher. Keep this instance as the weak callback
+                // target so a live Shizuku connection can still serve the launcher.
+                int retiredEpoch = hostEpoch;
+                hostEpoch = 0;
+                if (retiredEpoch != 0 && activeHostEpoch == retiredEpoch) activeHostEpoch = 0;
+                surfaceReady = false;
+                surfaceGeneration++;
                 main.removeCallbacks(refreshMirror);
                 buildLauncherUi();
             } else if (isCoverHost) {
