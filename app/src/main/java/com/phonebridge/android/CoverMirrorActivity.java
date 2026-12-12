@@ -843,8 +843,12 @@ public class CoverMirrorActivity extends Activity {
                             return;
                         }
                         SurfaceControl currentHost = surface.getSurfaceControl();
+                        // A still-valid old SurfaceControl is not sufficient: SurfaceView
+                        // may already have replaced its native surface while the Binder
+                        // attach was in flight. Only publish touch-ready geometry when the
+                        // exact SurfaceControl passed to attach is still the current one.
                         boolean hostSurfaceStillValid = host.isValid()
-                                && currentHost != null && currentHost.isValid();
+                                && currentHost == host && currentHost.isValid();
                         boolean attached = attachResult != null
                                 && attachResult.startsWith("系统画面镜像已附着")
                                 && hostSurfaceStillValid;
