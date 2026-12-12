@@ -160,7 +160,23 @@ public class CoverMirrorActivity extends Activity {
     private static final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (binder == null || !binder.isBinderAlive()) {
-                clearBridgeIfCurrent(binder);
+                synchronized (bridgeLock) {
+                    if (bridgeBinder == binder || bridgeBinder == null) {
+                        if (bridgeBinder == binder) {
+                            bridgeBinder = null;
+                            bridgeDeathRecipient = null;
+                            bridge = null;
+                        }
+                        bindRequested = false;
+                    }
+                }
+                CoverMirrorActivity host = activeHost.get();
+                if (host != null) host.main.post(() -> {
+                    if (activeHost.get() == host && host.hostResumed && bridge == null) {
+                        host.main.removeCallbacks(host.reconnectService);
+                        host.main.postDelayed(host.reconnectService, 500L);
+                    }
+                });
                 return;
             }
             boolean accepted = false;
