@@ -404,11 +404,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             return 0;
         }
         java.util.concurrent.CountDownLatch firstPresented = new java.util.concurrent.CountDownLatch(1);
-        // Store the start time of the current uninterrupted trusted interval.
-        // A single atomic value prevents a false->true transition between polling
-        // iterations from being missed.
-        java.util.concurrent.atomic.AtomicLong trustedSince =
-                new java.util.concurrent.atomic.AtomicLong(-1L);
+        // Serialize callback transitions with the final stability decision so a
+        // false transition cannot slip between the timestamp read and acceptance.
+        Object presentationLock = new Object();
+        long[] trustedSince = {-1L};
         try {
             Class<?> thresholdsClass = Class.forName(
                     "android.view.SurfaceControl$TrustedPresentationThresholds");
@@ -421,14 +420,16 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             // A one-shot latch alone would incorrectly accept a brief true followed
             // immediately by false while the mirror is still becoming visible.
             java.util.function.Consumer<Boolean> listener = isPresented -> {
-                if (Boolean.TRUE.equals(isPresented)) {
-                    trustedSince.set(android.os.SystemClock.elapsedRealtime());
-                    firstPresented.countDown();
-                } else {
-                    // Reset immediately on the callback thread; do not rely on the
-                    // waiting thread polling quickly enough to observe the transition.
-                    trustedSince.set(-1L);
+                synchronized (presentationLock) {
+                    if (Boolean.TRUE.equals(isPresented)) {
+                        trustedSince[0] = android.os.SystemClock.elapsedRealtime();
+                    } else {
+                        // Reset immediately on the callback thread; do not rely on
+                        // the waiting thread polling quickly enough to observe it.
+                        trustedSince[0] = -1L;
+                    }
                 }
+                if (Boolean.TRUE.equals(isPresented)) firstPresented.countDown();
             };
             callback.invoke(transaction, mirror, thresholds,
                     (java.util.concurrent.Executor) Runnable::run, listener);
@@ -446,8 +447,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         // enabling touch on a layer that only flashed above the threshold briefly.
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
             long now = android.os.SystemClock.elapsedRealtime();
-            long stableSince = trustedSince.get();
-            if (stableSince >= 0L && now - stableSince >= 500L) return 1;
+            synchronized (presentationLock) {
+                long stableSince = trustedSince[0];
+                if (stableSince >= 0L && now - stableSince >= 500L) return 1;
+            }
             Thread.sleep(25L);
         }
         return -1;
