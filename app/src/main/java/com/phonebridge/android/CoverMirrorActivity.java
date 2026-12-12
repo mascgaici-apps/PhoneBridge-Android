@@ -560,18 +560,25 @@ public class CoverMirrorActivity extends Activity {
         root.addView(center, new LinearLayout.LayoutParams(0, -1, centerWeight));
         root.addView(right, new LinearLayout.LayoutParams(0, -1, sideWeight));
         setContentView(root);
-        surface.getHolder().addCallback(new SurfaceHolder.Callback() {
+        // Surface callbacks can arrive late when Android moves this Activity between
+        // displays. Ignore callbacks from a retired SurfaceView so its delayed
+        // surfaceDestroyed() cannot invalidate the replacement view's ready Surface.
+        final SurfaceView callbackSurface = surface;
+        callbackSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {
+                if (surface != callbackSurface || !isCoverHost) return;
                 surfaceReady = true;
                 surfaceGeneration++;
                 attachWhenReady();
             }
             @Override public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                if (surface != callbackSurface || !isCoverHost) return;
                 surfaceReady = true;
                 surfaceGeneration++;
                 attachWhenReady();
             }
             @Override public void surfaceDestroyed(SurfaceHolder holder) {
+                if (surface != callbackSurface) return;
                 // Do not detach the process-wide mirror here. During Activity recreation,
                 // the replacement host may already be attaching a new Surface on its own
                 // executor; a late detach from this old Activity could remove that new layer.
@@ -920,8 +927,19 @@ public class CoverMirrorActivity extends Activity {
                 main.removeCallbacks(refreshMirror);
                 buildLauncherUi();
             } else if (isCoverHost) {
-                updateCoverLayoutWeights();
-                readSourceSize();
+                // A singleTask host can be re-targeted to a newly enumerated cover
+                // Display. Recreate the SurfaceView on display migration rather than
+                // assuming the old Surface survives the move; its callbacks are guarded
+                // by view identity so late events from the retired view are harmless.
+                if (displayChanged) {
+                    surfaceReady = false;
+                    surfaceGeneration++;
+                    main.removeCallbacks(refreshMirror);
+                    buildMirrorUi();
+                } else {
+                    updateCoverLayoutWeights();
+                    readSourceSize();
+                }
             }
         }
         // singleTask may change the Activity's assigned display while it is already
