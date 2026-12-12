@@ -39,11 +39,12 @@ public final class CoverMirrorActivity extends Activity {
     private static final int REQUEST_SHIZUKU = 721;
     private static final int USER_SERVICE_VERSION = 1;
     private static final String ACTION_SHOW = "com.phonebridge.android.action.SHOW_COVER_MIRROR";
-    private static ICoverMirrorService bridge;
-    private static boolean bindRequested;
+    // Shared between the Activity thread, Shizuku callbacks, and mirror/input workers.
+    private static volatile ICoverMirrorService bridge;
+    private static volatile boolean bindRequested;
     // Shizuku keeps daemon UserServices alive beyond an Activity. A process-wide
     // connection must therefore never capture an Activity strongly.
-    private static WeakReference<CoverMirrorActivity> activeHost = new WeakReference<>(null);
+    private static volatile WeakReference<CoverMirrorActivity> activeHost = new WeakReference<>(null);
     private final Handler main = new Handler(Looper.getMainLooper());
     // Keep injected input ordered while never blocking the cover-screen UI thread.
     private final ThreadPoolExecutor inputQueue = new ThreadPoolExecutor(
