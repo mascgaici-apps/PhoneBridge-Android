@@ -91,6 +91,9 @@ public class CoverMirrorActivity extends Activity {
     // Bounded retry state for transient SurfaceControl/Binder attach failures.
     private int attachRetryGeneration = -1;
     private int attachRetryAttempt;
+    // A replacement Shizuku Binder gets a fresh bounded retry window even when
+    // Android keeps the same Surface generation alive across the reconnect.
+    private ICoverMirrorService attachRetryService;
     private int hostDisplayId = Display.INVALID_DISPLAY;
     // Display ID discovered while Shizuku is reconnecting; consumed once the service returns.
     private volatile int pendingCoverDisplayId = Display.INVALID_DISPLAY;
@@ -780,8 +783,9 @@ public class CoverMirrorActivity extends Activity {
         final int rotation = sourceRotation;
         final int generation = surfaceGeneration;
         final ICoverMirrorService service = bridge;
-        if (attachRetryGeneration != generation) {
+        if (attachRetryGeneration != generation || attachRetryService != service) {
             attachRetryGeneration = generation;
+            attachRetryService = service;
             attachRetryAttempt = 0;
         }
         if (host == null || !host.isValid() || hostWidth <= 0 || hostHeight <= 0
