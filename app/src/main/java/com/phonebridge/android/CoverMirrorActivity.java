@@ -438,9 +438,22 @@ public final class CoverMirrorActivity extends Activity {
             return true;
         }
         if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) { multiTouch = true; return true; }
-        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) { multiTouch = true; downInsideImage = false; return true; }
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            multiTouch = false;
+            downInsideImage = false;
+            maxTouchDistance = 0f;
+            return true;
+        }
         if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            if (!downInsideImage) return true;
+            // Clear gesture state immediately, including all early-return paths below.
+            // This prevents a cancelled/multi-touch gesture from leaking into the next
+            // input sequence if the platform delivers an unusual event ordering.
+            boolean gestureStartedInside = downInsideImage;
+            boolean gestureHadMultiplePointers = multiTouch;
+            downInsideImage = false;
+            multiTouch = false;
+            maxTouchDistance = 0f;
+            if (!gestureStartedInside) return true;
             // Re-read the live source geometry at UP as well: a display change can
             // happen before DisplayListener delivery, while this gesture is active.
             readSourceSize();
@@ -457,7 +470,7 @@ public final class CoverMirrorActivity extends Activity {
                 updateStatus("屏幕方向或显示尺寸刚刚变化，本次触控已取消；请重新操作。");
                 return true;
             }
-            if (multiTouch) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
+            if (gestureHadMultiplePointers) { updateStatus("当前版本暂不转发多指手势；请使用单指操作。"); return true; }
             float[] from = mapToSource(downX, downY);
             float[] to = mapToSource(event.getX(), event.getY());
             if (from == null) return true;
