@@ -33,6 +33,7 @@ class ExternalDesktopActivity : Activity() {
     private var desktopWidthPixels = 0
     private var desktopHeightPixels = 0
     private var pendingFocusPackage: String? = null
+    private var restoredScrollY: Int = 0
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {
@@ -55,8 +56,19 @@ class ExternalDesktopActivity : Activity() {
             windowManager.defaultDisplay.displayId
         }
         displayManager = getSystemService(DISPLAY_SERVICE) as DisplayManager
+        restoredScrollY = savedInstanceState?.getInt(STATE_SCROLL_Y, 0) ?: 0
+        pendingFocusPackage = savedInstanceState?.getString(STATE_FOCUSED_PACKAGE)
         updateDesktopDensity()
-        buildDesktop()
+        buildDesktop(restoredScrollY)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        appScroll?.let { outState.putInt(STATE_SCROLL_Y, it.scrollY) }
+        val focusedPackage = if (::appContainer.isInitialized) {
+            appContainer.findFocus()?.tag as? String
+        } else null
+        (focusedPackage ?: pendingFocusPackage)?.let { outState.putString(STATE_FOCUSED_PACKAGE, it) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -111,7 +123,8 @@ class ExternalDesktopActivity : Activity() {
     }
 
     private fun buildDesktop(restoreScrollY: Int = 0) {
-        pendingFocusPackage = if (::appContainer.isInitialized) appContainer.findFocus()?.tag as? String else null
+        val currentFocusPackage = if (::appContainer.isInitialized) appContainer.findFocus()?.tag as? String else null
+        pendingFocusPackage = currentFocusPackage ?: pendingFocusPackage
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(8))
@@ -166,6 +179,7 @@ class ExternalDesktopActivity : Activity() {
                 if (restoreScrollY > 0) scroll.scrollTo(0, restoreScrollY)
                 if (focusPackage != null) appContainer.findViewWithTag<Button>(focusPackage)?.requestFocus()
                 pendingFocusPackage = null
+                restoredScrollY = scroll.scrollY
             }
         }
     }
@@ -302,4 +316,9 @@ class ExternalDesktopActivity : Activity() {
 
     /** All launcher dimensions must use the target display density, not the host activity density. */
     private fun dp(value: Int): Int = (value * desktopDensity).toInt()
+
+    private companion object {
+        const val STATE_SCROLL_Y = "phonebridge.desktop.scroll_y"
+        const val STATE_FOCUSED_PACKAGE = "phonebridge.desktop.focused_package"
+    }
 }
