@@ -126,14 +126,14 @@ public class CoverMirrorActivity extends Activity {
     private final Runnable refreshMirror = () -> attachWhenReady();
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) {
-            if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
+            if (isDestroyed() || !isCoverHost || hostDisplayId != Display.INVALID_DISPLAY) return;
             // Reserve a generation immediately: a later removal invalidates this
             // callback even if its main-thread work has not started yet.
             final int recoveryGeneration = ++displayRecoveryGeneration;
             // A Flex Window can return with a different logical Display ID after
             // disconnect/reconnect. Rediscover it instead of retrying the stale ID.
             main.post(() -> {
-                if (!isCoverHost || hostDisplayId != Display.INVALID_DISPLAY
+                if (isDestroyed() || !isCoverHost || hostDisplayId != Display.INVALID_DISPLAY
                         || recoveryGeneration != displayRecoveryGeneration) return;
                 int recoveredDisplayId = findCoverDisplayId();
                 if (recoveredDisplayId <= 0) return;
@@ -189,7 +189,7 @@ public class CoverMirrorActivity extends Activity {
             });
         }
         @Override public void onDisplayRemoved(int displayId) {
-            if (!isCoverHost || displayId != hostDisplayId) return;
+            if (isDestroyed() || !isCoverHost || displayId != hostDisplayId) return;
             // Do not finish immediately: the cover panel may re-enumerate under a
             // different logical ID. Keep listening and wait for onDisplayAdded.
             hostDisplayId = Display.INVALID_DISPLAY;
@@ -223,7 +223,8 @@ public class CoverMirrorActivity extends Activity {
             updateStatus("外屏暂时断开，正在等待系统重新识别外屏……");
         }
         @Override public void onDisplayChanged(int displayId) {
-            if (isCoverHost && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
+            if (!isDestroyed() && isCoverHost
+                    && (displayId == Display.DEFAULT_DISPLAY || displayId == hostDisplayId)) {
                 mirrorGeometryReady = false;
                 updateCoverLayoutWeights();
                 main.removeCallbacks(refreshMirror);
@@ -1090,6 +1091,14 @@ public class CoverMirrorActivity extends Activity {
     @Override protected void onDestroy() {
         hostResumed = false;
         main.removeCallbacks(reconnectService);
+        // The listener intentionally remains registered while paused so a cover
+        // display hot-plug is still observed, but it must not retain a destroyed
+        // Activity or deliver stale callbacks after final teardown.
+        if (displayListenerRegistered) {
+            DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (manager != null) manager.unregisterDisplayListener(displayListener);
+            displayListenerRegistered = false;
+        }
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
         if (isCoverHost && isFinishing() && bridge != null && activeHost.get() == this) {

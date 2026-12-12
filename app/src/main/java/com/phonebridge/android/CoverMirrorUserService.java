@@ -29,7 +29,10 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
 
     public CoverMirrorUserService() { }
 
-    @Override public String startCoverMirror(int displayId) {
+    // Binder can dispatch simultaneous start requests on different pool threads.
+    // Serialize the full launch/confirmation handshake so one request cannot replace
+    // another request's active token while its Activity report is still pending.
+    @Override public synchronized String startCoverMirror(int displayId) {
         if (displayId <= 0) return "未找到可用的外屏 Display ID";
         lastCoverDisplayId = displayId;
         final int launchToken = coverLaunchTokens.incrementAndGet();
