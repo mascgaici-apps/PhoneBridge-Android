@@ -400,7 +400,6 @@ class MainActivity : Activity() {
                     setOnClickListener {
                         val intent = Intent(this@MainActivity, ExternalDesktopActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            .putExtra(EXTRA_COVER_DESKTOP, true)
                         try {
                             val options = ActivityOptions.makeBasic().setLaunchDisplayId(display.displayId)
                             startActivity(intent, options.toBundle())
@@ -610,7 +609,6 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_OPEN_MODULE = "com.phonebridge.android.OPEN_MODULE"
-        const val EXTRA_COVER_DESKTOP = "com.phonebridge.android.COVER_DESKTOP"
         private const val REQUEST_MEDIA_PROJECTION = 4102
     }
 }
