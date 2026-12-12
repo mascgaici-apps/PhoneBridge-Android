@@ -45,6 +45,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
         }
         String launched = run("/system/bin/am", "start", "--display", Integer.toString(displayId),
                 "--ei", "phonebridge_launch_token", Integer.toString(launchToken),
+                "--ez", "phonebridge_cover_host", "true",
                 "-a", "com.phonebridge.android.action.SHOW_COVER_MIRROR", "-n", COMPONENT);
         if (!launched.startsWith("exit=0")
                 || launched.contains("Error:")
