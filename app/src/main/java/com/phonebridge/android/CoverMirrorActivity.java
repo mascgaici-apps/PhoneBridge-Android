@@ -386,6 +386,11 @@ public class CoverMirrorActivity extends Activity {
             launcherActionStarted = true;
             applyFixedFoldedState();
         } else if (isCoverHost) {
+            ICoverMirrorService service = bridge;
+            if (service == null) {
+                scheduleReconnect(500L);
+                return;
+            }
             int recoveredDisplayId = pendingCoverDisplayId;
             if (recoveredDisplayId > 0) {
                 pendingCoverDisplayId = Display.INVALID_DISPLAY;
