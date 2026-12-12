@@ -819,7 +819,8 @@ public class CoverMirrorActivity extends Activity {
                 if (epoch == 0 || epoch != activeHostEpoch || generation != surfaceGeneration
                         || !surfaceReady || service != bridge) return;
                 try {
-                    String result = service.attachCoverSurface(host, hostWidth, hostHeight, sourceW, sourceH);
+                    final String attachResult = service.attachCoverSurface(
+                            host, hostWidth, hostHeight, sourceW, sourceH);
                     main.post(() -> {
                         // The Binder call may finish after this Activity has been
                         // replaced. Check both local Surface generation and process-wide
@@ -844,13 +845,15 @@ public class CoverMirrorActivity extends Activity {
                         SurfaceControl currentHost = surface.getSurfaceControl();
                         boolean hostSurfaceStillValid = host.isValid()
                                 && currentHost != null && currentHost.isValid();
-                        boolean attached = result != null && result.startsWith("系统画面镜像已附着")
+                        boolean attached = attachResult != null
+                                && attachResult.startsWith("系统画面镜像已附着")
                                 && hostSurfaceStillValid;
-                        if (!hostSurfaceStillValid && result != null
-                                && result.startsWith("系统画面镜像已附着")) {
-                            result = "外屏 Surface 在镜像附着完成前已失效，正在重新建立画面连接。";
+                        String displayResult = attachResult;
+                        if (!hostSurfaceStillValid && attachResult != null
+                                && attachResult.startsWith("系统画面镜像已附着")) {
+                            displayResult = "外屏 Surface 在镜像附着完成前已失效，正在重新建立画面连接。";
                         }
-                        updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
+                        updateStatus(displayResult + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
                         if (attached && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
                             attachRetryAttempt = 0;
                             attachedSourceWidth = sourceW;
