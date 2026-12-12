@@ -264,6 +264,15 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 } finally {
                     closeTransaction(txClass, tx);
                 }
+                // Transaction.apply() returning is not enough to publish a usable
+                // attachment: SurfaceView can be torn down while the transaction is
+                // being submitted. Recheck both native handles before reporting success.
+                boolean mirrorStillValid = (Boolean) sc.getMethod("isValid").invoke(mirror);
+                boolean hostStillValid = host.isValid();
+                if (!mirrorStillValid || !hostStillValid) {
+                    String cleanup = detachLocked();
+                    return "镜像事务已提交，但镜像层或外屏 Surface 随后失效；未确认附着，清理结果：" + cleanup;
+                }
                 return "系统画面镜像已附着；原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
