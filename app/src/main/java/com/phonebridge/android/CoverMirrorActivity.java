@@ -615,8 +615,12 @@ public class CoverMirrorActivity extends Activity {
                 try {
                     String result = service.attachCoverSurface(host, hostWidth, hostHeight, sourceW, sourceH);
                     main.post(() -> {
-                        if (isFinishing() || generation != surfaceGeneration || !surfaceReady
-                                || service != bridge || surface == null) return;
+                        // The Binder call may finish after this Activity has been
+                        // replaced. Check both local Surface generation and process-wide
+                        // host ownership before publishing geometry for touch mapping.
+                        if (isFinishing() || activeHost.get() != this || hostEpoch != epoch
+                                || activeHostEpoch != epoch || generation != surfaceGeneration
+                                || !surfaceReady || service != bridge || surface == null) return;
                         updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
                         if (result != null && result.startsWith("系统画面镜像已附着")
                                 && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
@@ -633,7 +637,11 @@ public class CoverMirrorActivity extends Activity {
                     });
                 } catch (Exception error) {
                     main.post(() -> {
-                        if (generation == surfaceGeneration) updateStatus("镜像附着失败：" + error.getMessage());
+                        if (activeHost.get() == this && hostEpoch == epoch && activeHostEpoch == epoch
+                                && generation == surfaceGeneration) {
+                            mirrorGeometryReady = false;
+                            updateStatus("镜像附着失败：" + error.getMessage());
+                        }
                     });
                 }
             });
