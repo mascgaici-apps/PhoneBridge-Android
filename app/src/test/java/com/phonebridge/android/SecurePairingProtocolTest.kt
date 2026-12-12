@@ -10,6 +10,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class SecurePairingProtocolTest {
     @Test fun pairingCodeHas256BitsOfRandomMaterial() {
@@ -77,9 +78,39 @@ class SecurePairingProtocolTest {
                 }
             }
             Socket("127.0.0.1", server.localPort).use { client ->
-                assertNull(SecurePairingProtocol.authenticateClient(client, code))
+                val reader = client.getInputStream().bufferedReader()
+                assertEquals("PHONEBRIDGE_DISCOVERY/1", reader.readLine())
+                client.getOutputStream().apply {
+                    write("PHONEBRIDGE_PAIR/1\\n".toByteArray(Charsets.UTF_8))
+                    flush()
+                }
                 assertNull(serverResult.get(10, TimeUnit.SECONDS))
             }
+        } finally {
+            server.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun discoveryProbeDoesNotConsumePairingAttemptBudget() {
+        val code = SecurePairingProtocol.newPairingCode()
+        val attempts = AtomicInteger()
+        val server = ServerSocket(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val serverResult = executor.submit<ByteArray?> {
+                server.accept().use { socket ->
+                    SecurePairingProtocol.authenticateServer(socket, code) {
+                        attempts.incrementAndGet()
+                        true
+                    }
+                }
+            }
+            Socket("127.0.0.1", server.localPort).use { client ->
+                assertEquals("PHONEBRIDGE_DISCOVERY/1", client.getInputStream().bufferedReader().readLine())
+            }
+            assertNull(serverResult.get(10, TimeUnit.SECONDS))
+            assertEquals(0, attempts.get())
         } finally {
             server.close()
             executor.shutdownNow()
