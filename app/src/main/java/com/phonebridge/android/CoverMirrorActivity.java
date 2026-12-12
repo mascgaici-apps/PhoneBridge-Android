@@ -621,6 +621,20 @@ public class CoverMirrorActivity extends Activity {
                         if (isFinishing() || activeHost.get() != this || hostEpoch != epoch
                                 || activeHostEpoch != epoch || generation != surfaceGeneration
                                 || !surfaceReady || service != bridge || surface == null) return;
+                        // A display-rotation callback is not guaranteed to be delivered
+                        // before this Binder completion. Re-read the live source geometry
+                        // before publishing the transform as touch-ready, otherwise a late
+                        // attach for the previous rotation could briefly accept stale input.
+                        readSourceSize();
+                        boolean sourceGeometryStillMatches = sourceWidth == sourceW
+                                && sourceHeight == sourceH && sourceRotation == rotation;
+                        if (!sourceGeometryStillMatches) {
+                            mirrorGeometryReady = false;
+                            updateStatus("检测到源屏方向在附着期间发生变化，正在重新同步显示画面……");
+                            main.removeCallbacks(refreshMirror);
+                            main.postDelayed(refreshMirror, 120L);
+                            return;
+                        }
                         updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
                         if (result != null && result.startsWith("系统画面镜像已附着")
                                 && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
