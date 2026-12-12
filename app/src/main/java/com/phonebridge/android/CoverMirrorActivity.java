@@ -90,7 +90,14 @@ public final class CoverMirrorActivity extends Activity {
                 return;
             }
             reconnectAttempts++;
-            bindUserService();
+            if (!Shizuku.pingBinder()) {
+                updateStatus("Shizuku 当前不可用，正在等待服务恢复……（" + reconnectAttempts + "/5）");
+            } else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                updateStatus("Shizuku 权限已失效，请重新授权后连接系统显示服务。");
+                return;
+            } else {
+                bindUserService();
+            }
             if (bridge == null && hostResumed) main.postDelayed(this, 2000L);
         }
     };
