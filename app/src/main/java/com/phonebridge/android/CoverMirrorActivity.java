@@ -166,6 +166,26 @@ public class CoverMirrorActivity extends Activity {
             surfaceReady = false;
             surfaceGeneration++;
             main.removeCallbacks(refreshMirror);
+            // The old Surface may disappear without a normal Activity finish. Queue
+            // explicit mirror removal before any later re-attach, otherwise a stale
+            // SurfaceControl handle can make attachCoverSurface reject the new panel.
+            final int removedHostEpoch = hostEpoch;
+            final ICoverMirrorService service = bridge;
+            if (service != null) {
+                try {
+                    mirrorQueue.execute(() -> {
+                        if (activeHost.get() != this || activeHostEpoch != removedHostEpoch) return;
+                        try {
+                            String cleanup = service.detachCoverSurface();
+                            Log.i("PhoneBridgeMirror", "Removed-display mirror cleanup: " + cleanup);
+                        } catch (Exception error) {
+                            Log.w("PhoneBridgeMirror", "Removed-display mirror cleanup failed", error);
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                    Log.w("PhoneBridgeMirror", "Mirror queue rejected removed-display cleanup", rejected);
+                }
+            }
             updateStatus("外屏暂时断开，正在等待系统重新识别外屏……");
         }
         @Override public void onDisplayChanged(int displayId) {
