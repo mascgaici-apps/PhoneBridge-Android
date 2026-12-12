@@ -334,12 +334,8 @@ public final class CoverMirrorActivity extends Activity {
         long primaryArea = (long) primaryMetrics.widthPixels * primaryMetrics.heightPixels;
         Display best = null; int bestScore = Integer.MIN_VALUE;
         for (Display candidate : manager.getDisplays()) {
-            if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;
-            // Do not mistake an external monitor for the phone's cover panel.
-            // Some vendors may expose a named Flex Window through a virtual display,
-            // so only reject unnamed virtual displays after checking the panel name.
-            int displayType = candidate.getType();
-            if (displayType == Display.TYPE_EXTERNAL) continue;
+            if (candidate.getDisplayId() == Display.DEFAULT_DISPLAY) continue;            // Use public DisplayManager metadata only; Android's public Display API
+            // does not expose the physical/virtual type classification here.
             DisplayMetrics metrics = new DisplayMetrics(); candidate.getRealMetrics(metrics);
             if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) continue;
             float ratio = Math.max(metrics.widthPixels, metrics.heightPixels) / (float) Math.min(metrics.widthPixels, metrics.heightPixels);
@@ -347,8 +343,9 @@ public final class CoverMirrorActivity extends Activity {
             String name = candidate.getName() == null ? "" : candidate.getName().toLowerCase(java.util.Locale.ROOT);
             int score = Integer.MIN_VALUE;
             boolean namedCover = name.contains("cover") || name.contains("flex") || name.contains("sub display");
-            if (displayType == Display.TYPE_VIRTUAL && !namedCover) continue;
-            boolean clearlyExternal = name.contains("hdmi") || name.contains("displayport") || name.contains("usb") || name.contains("wireless") || name.contains("cast");
+            boolean clearlyExternal = name.contains("hdmi") || name.contains("displayport")
+                    || name.contains("usb") || name.contains("wireless")
+                    || name.contains("cast") || name.contains("external");
             boolean compactSecondary = ratio <= 1.45f && area < primaryArea;
             if (namedCover && !clearlyExternal) score = 1000;
             else if (!clearlyExternal && compactSecondary) score = 100 - (int) (ratio * 10);
