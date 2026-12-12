@@ -22,12 +22,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Upload debug APK
+      - name: Run Android unit tests, lint, and assemble
+        run: |
+          gradle --no-daemon :app:testDebugUnitTest
+          gradle --no-daemon :app:lintDebug
+          gradle --no-daemon :app:assembleDebug
+      - name: Upload internal CI APK (not for user distribution)
         uses: actions/upload-artifact@v4
         with:
-          name: phonebridge-debug
+          name: phonebridge-internal-ci-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonebridge-lint-report
+          path: app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
           retention-days: 14
