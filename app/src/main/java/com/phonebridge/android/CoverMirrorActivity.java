@@ -80,6 +80,20 @@ public final class CoverMirrorActivity extends Activity {
     private boolean mirrorGeometryReady;
     private int hostDisplayId = Display.INVALID_DISPLAY;
     private boolean downInsideImage;
+    private boolean hostResumed;
+    private int reconnectAttempts;
+    private final Runnable reconnectService = new Runnable() {
+        @Override public void run() {
+            if (!hostResumed || bridge != null) return;
+            if (reconnectAttempts >= 5) {
+                updateStatus("系统显示辅助服务暂时无法恢复连接。请确认 Shizuku 正在运行，然后点击重新连接。");
+                return;
+            }
+            reconnectAttempts++;
+            bindUserService();
+            if (bridge == null && hostResumed) main.postDelayed(this, 2000L);
+        }
+    };
     private final Runnable refreshMirror = () -> attachWhenReady();
     private final DisplayManager.DisplayListener displayListener = new DisplayManager.DisplayListener() {
         @Override public void onDisplayAdded(int displayId) { }
@@ -99,7 +113,11 @@ public final class CoverMirrorActivity extends Activity {
             bridge = ICoverMirrorService.Stub.asInterface(binder);
             bindRequested = false;
             CoverMirrorActivity host = activeHost.get();
-            if (host != null) host.onMirrorServiceConnected();
+            if (host != null) {
+                host.reconnectAttempts = 0;
+                host.main.removeCallbacks(host.reconnectService);
+                host.onMirrorServiceConnected();
+            }
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             bridge = null;
@@ -107,7 +125,10 @@ public final class CoverMirrorActivity extends Activity {
             CoverMirrorActivity host = activeHost.get();
             if (host != null) {
                 host.mirrorGeometryReady = false;
-                host.updateStatus("系统显示辅助服务连接已中断；返回此页面后会重新连接。");
+                host.updateStatus("系统显示辅助服务连接已中断，正在尝试重新连接……");
+                host.reconnectAttempts = 0;
+                host.main.removeCallbacks(host.reconnectService);
+                if (host.hostResumed) host.main.postDelayed(host.reconnectService, 1200L);
             }
         }
     };
@@ -589,6 +610,7 @@ public final class CoverMirrorActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        hostResumed = true;
         if (isCoverHost) {
             mirrorGeometryReady = false;
             ((DisplayManager) getSystemService(DISPLAY_SERVICE)).registerDisplayListener(displayListener, main);
@@ -603,12 +625,16 @@ public final class CoverMirrorActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        hostResumed = false;
+        main.removeCallbacks(reconnectService);
         if (isCoverHost) ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displayListener);
         main.removeCallbacks(refreshMirror);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        hostResumed = false;
+        main.removeCallbacks(reconnectService);
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
         if (isCoverHost && isFinishing() && bridge != null) {
