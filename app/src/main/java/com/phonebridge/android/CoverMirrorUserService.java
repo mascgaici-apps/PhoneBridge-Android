@@ -248,6 +248,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                 adopted = true;
                 Class<?> txClass = Class.forName("android.view.SurfaceControl$Transaction");
                 Object tx = txClass.getDeclaredConstructor().newInstance();
+                boolean transactionClosed;
                 try {
                     Method reparent = txClass.getMethod("reparent", sc, sc);
                     Method setLayer = txClass.getMethod("setLayer", sc, int.class);
@@ -265,7 +266,11 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     show.invoke(tx, mirror);
                     apply.invoke(tx);
                 } finally {
-                    closeTransaction(txClass, tx);
+                    transactionClosed = closeTransaction(txClass, tx);
+                }
+                if (!transactionClosed) {
+                    String cleanup = detachLocked();
+                    return "镜像事务已提交，但事务资源未能可靠关闭；未确认附着，清理结果：" + cleanup;
                 }
                 // Transaction.apply() returning is not enough to publish a usable
                 // attachment: SurfaceView can be torn down while the transaction is
@@ -372,9 +377,14 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
     private void releaseMirror(Class<?> surfaceControlClass, Object mirror) throws Exception {
         surfaceControlClass.getMethod("release").invoke(mirror);
     }
-    private void closeTransaction(Class<?> txClass, Object transaction) {
-        try { txClass.getMethod("close").invoke(transaction); }
-        catch (Throwable error) { Log.w(TAG, "Unable to close SurfaceControl transaction", error); }
+    private boolean closeTransaction(Class<?> txClass, Object transaction) {
+        try {
+            txClass.getMethod("close").invoke(transaction);
+            return true;
+        } catch (Throwable error) {
+            Log.w(TAG, "Unable to close SurfaceControl transaction", error);
+            return false;
+        }
     }
 
     @Override public String tap(int x, int y) { return run("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID, "tap", Integer.toString(x), Integer.toString(y)); }
