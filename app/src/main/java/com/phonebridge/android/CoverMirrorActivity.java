@@ -88,6 +88,9 @@ public class CoverMirrorActivity extends Activity {
     private int attachedSourceWidth, attachedSourceHeight, attachedSourceRotation;
     private int attachedHostWidth, attachedHostHeight;
     private boolean mirrorGeometryReady;
+    // Bounded retry state for transient SurfaceControl/Binder attach failures.
+    private int attachRetryGeneration = -1;
+    private int attachRetryAttempt;
     private int hostDisplayId = Display.INVALID_DISPLAY;
     // Display ID discovered while Shizuku is reconnecting; consumed once the service returns.
     private volatile int pendingCoverDisplayId = Display.INVALID_DISPLAY;
@@ -777,8 +780,15 @@ public class CoverMirrorActivity extends Activity {
         final int rotation = sourceRotation;
         final int generation = surfaceGeneration;
         final ICoverMirrorService service = bridge;
+        if (attachRetryGeneration != generation) {
+            attachRetryGeneration = generation;
+            attachRetryAttempt = 0;
+        }
         if (host == null || !host.isValid() || hostWidth <= 0 || hostHeight <= 0
-                || sourceW <= 0 || sourceH <= 0) return;
+                || sourceW <= 0 || sourceH <= 0) {
+            scheduleAttachRetry(generation, hostEpoch);
+            return;
+        }
         try {
             final int epoch = hostEpoch;
             mirrorQueue.execute(() -> {
@@ -810,9 +820,10 @@ public class CoverMirrorActivity extends Activity {
                             main.postDelayed(refreshMirror, 120L);
                             return;
                         }
+                        boolean attached = result != null && result.startsWith("系统画面镜像已附着");
                         updateStatus(result + " · 源屏 " + sourceW + "×" + sourceH + " / rotation=" + rotation);
-                        if (result != null && result.startsWith("系统画面镜像已附着")
-                                && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
+                        if (attached && surface.getWidth() == hostWidth && surface.getHeight() == hostHeight) {
+                            attachRetryAttempt = 0;
                             attachedSourceWidth = sourceW;
                             attachedSourceHeight = sourceH;
                             attachedSourceRotation = rotation;
@@ -822,6 +833,9 @@ public class CoverMirrorActivity extends Activity {
                             main.postDelayed(() -> {
                                 if (status != null && generation == surfaceGeneration) status.setVisibility(View.GONE);
                             }, 1500);
+                        } else {
+                            mirrorGeometryReady = false;
+                            scheduleAttachRetry(generation, epoch);
                         }
                     });
                 } catch (Exception error) {
@@ -830,13 +844,35 @@ public class CoverMirrorActivity extends Activity {
                                 && generation == surfaceGeneration) {
                             mirrorGeometryReady = false;
                             updateStatus("镜像附着失败：" + error.getMessage());
+                            scheduleAttachRetry(generation, epoch);
                         }
                     });
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
-            updateStatus("镜像服务正在关闭，请重新打开外屏镜像。");
+            updateStatus("镜像服务暂时繁忙，稍后自动重试。");
+            scheduleAttachRetry(generation, epochSafe());
         }
+    }
+
+    private int epochSafe() { return hostEpoch; }
+
+    private void scheduleAttachRetry(int generation, int epoch) {
+        if (attachRetryGeneration != generation || attachRetryAttempt >= 5) {
+            if (attachRetryGeneration == generation && attachRetryAttempt >= 5) {
+                updateStatus("镜像附着已达到本轮自动重试上限；Surface 状态变化后会重新尝试。");
+            }
+            return;
+        }
+        final int attempt = ++attachRetryAttempt;
+        final long delayMs = Math.min(8000L, 500L << (attempt - 1));
+        main.postDelayed(() -> {
+            if (isDestroyed() || isFinishing() || !isCoverHost || !surfaceReady
+                    || generation != surfaceGeneration || epoch != hostEpoch
+                    || activeHost.get() != this || activeHostEpoch != epoch
+                    || bridge == null || attachRetryGeneration != generation) return;
+            attachWhenReady();
+        }, delayMs);
     }
 
     private float[] mapToSource(float x, float y) {
