@@ -438,9 +438,15 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             apply.invoke(transaction);
             return 0;
         }
-        apply.invoke(transaction);
+        // Use one deadline for both the first presentation signal and the
+        // uninterrupted-stability window. Starting a fresh 2.5 s wait after the
+        // first callback could otherwise double the documented timeout.
         final long deadline = android.os.SystemClock.elapsedRealtime() + 2500L;
-        if (!firstPresented.await(2500L, java.util.concurrent.TimeUnit.MILLISECONDS)) return -1;
+        apply.invoke(transaction);
+        long firstSignalWaitMs = Math.max(0L,
+                deadline - android.os.SystemClock.elapsedRealtime());
+        if (!firstPresented.await(firstSignalWaitMs,
+                java.util.concurrent.TimeUnit.MILLISECONDS)) return -1;
 
         // Require 500 ms of uninterrupted trusted presentation before reporting
         // attachment. A false transition resets the stability window; this avoids
