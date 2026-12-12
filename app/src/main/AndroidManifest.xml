@@ -49,6 +49,7 @@
         <activity
             android:name=".DeviceModeActivity"
             android:exported="false"
+            android:launchMode="singleTask"
             android:resizeableActivity="true" />
         <activity
             android:name=".ExternalDesktopActivity"

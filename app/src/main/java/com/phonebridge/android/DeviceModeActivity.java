@@ -20,6 +20,7 @@ import rikka.shizuku.Shizuku;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.lang.ref.WeakReference;
 
 /** Explicit, verified requests for foldable device states exposed by One UI. */
 public final class DeviceModeActivity extends Activity {
@@ -31,32 +32,25 @@ public final class DeviceModeActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile ICoverMirrorService service;
     private boolean bindRequested;
-    private boolean userServiceBound;
     private boolean fixedFoldedNoInner;
     private String pendingMode;
     private TextView status;
 
-    private final ServiceConnection connection = new ServiceConnection() {
+    private static volatile WeakReference<DeviceModeActivity> activeActivity =
+            new WeakReference<>(null);
+
+    // The mirror Activity binds the same Shizuku UserServiceArgs/tag. Keep this
+    // connection process-wide and weakly reference the screen so one page cannot
+    // unbind/clear the mirror host's shared Shizuku callbacks.
+    private static final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            if (isFinishing() || isDestroyed()) return;
-            bindRequested = false;
-            userServiceBound = true;
-            service = ICoverMirrorService.Stub.asInterface(binder);
-            if (service == null) {
-                updateStatus("Shizuku 已连接，但系统状态服务不可用。");
-                return;
-            }
-            updateStatus("Shizuku 系统状态服务已连接。请选择工作模式；只有 One UI 明确公开的状态才会被请求。");
-            String requested = pendingMode;
-            if (requested != null) requestMode(requested);
+            DeviceModeActivity activity = activeActivity.get();
+            if (activity != null) activity.handleUserServiceConnected(binder);
         }
 
         @Override public void onServiceDisconnected(ComponentName name) {
-            if (isFinishing() || isDestroyed()) return;
-            service = null;
-            bindRequested = false;
-            userServiceBound = false;
-            updateStatus("系统状态服务连接已断开；返回页面或重新连接 Shizuku 后可重试。");
+            DeviceModeActivity activity = activeActivity.get();
+            if (activity != null) activity.handleUserServiceDisconnected();
         }
     };
 
@@ -71,6 +65,7 @@ public final class DeviceModeActivity extends Activity {
         super.onCreate(state);
         fixedFoldedNoInner = getSharedPreferences("phonebridge_device_profile", MODE_PRIVATE)
                 .getBoolean("fixed_folded_no_inner", false);
+        activeActivity = new WeakReference<>(this);
         pendingMode = getIntent().getStringExtra(EXTRA_REQUESTED_MODE);
         buildUi();
         Shizuku.addBinderReceivedListenerSticky(binderListener);
@@ -81,6 +76,38 @@ public final class DeviceModeActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (service == null) bindUserService();
+    }
+
+    private void handleUserServiceConnected(IBinder binder) {
+        if (isFinishing() || isDestroyed()) return;
+        bindRequested = false;
+        service = ICoverMirrorService.Stub.asInterface(binder);
+        if (service == null) {
+            updateStatus("Shizuku 已连接，但系统状态服务不可用。");
+            return;
+        }
+        updateStatus("Shizuku 系统状态服务已连接。请选择工作模式；只有 One UI 明确公开的状态才会被请求。");
+        String requested = pendingMode;
+        if (requested != null) requestMode(requested);
+    }
+
+    private void handleUserServiceDisconnected() {
+        if (isFinishing() || isDestroyed()) return;
+        service = null;
+        bindRequested = false;
+        updateStatus("系统状态服务连接已断开；返回页面或重新连接 Shizuku 后可重试。");
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        activeActivity = new WeakReference<>(this);
+        fixedFoldedNoInner = getSharedPreferences("phonebridge_device_profile", MODE_PRIVATE)
+                .getBoolean("fixed_folded_no_inner", false);
+        pendingMode = intent.getStringExtra(EXTRA_REQUESTED_MODE);
+        buildUi();
+        if (pendingMode != null && service != null) requestMode(pendingMode);
+        else if (service == null) bindUserService();
     }
 
     private Shizuku.UserServiceArgs userServiceArgs() {
@@ -171,12 +198,10 @@ public final class DeviceModeActivity extends Activity {
                 return;
             }
             bindRequested = true;
-            userServiceBound = true;
             Shizuku.bindUserService(userServiceArgs(), connection);
             updateStatus("正在连接 One UI 设备状态服务……");
         } catch (Throwable failure) {
             bindRequested = false;
-            userServiceBound = false;
             updateStatus("Shizuku 连接失败：" + (failure.getMessage() == null ? "系统暂不可用" : failure.getMessage()));
         }
     }
@@ -257,14 +282,9 @@ public final class DeviceModeActivity extends Activity {
     @Override protected void onDestroy() {
         Shizuku.removeBinderReceivedListener(binderListener);
         Shizuku.removeRequestPermissionResultListener(permissionListener);
-        // Detach this Activity's callback without killing the shared shell UserService.
-        // The mirror host may still be using the same daemon service.
-        if (userServiceBound) {
-            userServiceBound = false;
-            try {
-                Shizuku.unbindUserService(userServiceArgs(), connection, false);
-            } catch (Throwable ignored) { }
-        }
+        if (activeActivity.get() == this) activeActivity = new WeakReference<>(null);
+        // Do not unbind the shared daemon service here: CoverMirrorActivity uses the
+        // same UserServiceArgs/tag and must retain its own active mirror connection.
         worker.shutdownNow();
         super.onDestroy();
     }
