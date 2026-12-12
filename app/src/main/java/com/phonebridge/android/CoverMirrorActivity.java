@@ -851,11 +851,9 @@ public class CoverMirrorActivity extends Activity {
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
             updateStatus("镜像服务暂时繁忙，稍后自动重试。");
-            scheduleAttachRetry(generation, epochSafe());
+            scheduleAttachRetry(generation, hostEpoch);
         }
     }
-
-    private int epochSafe() { return hostEpoch; }
 
     private void scheduleAttachRetry(int generation, int epoch) {
         if (attachRetryGeneration != generation || attachRetryAttempt >= 5) {
