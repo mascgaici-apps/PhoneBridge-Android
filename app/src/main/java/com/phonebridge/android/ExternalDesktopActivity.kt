@@ -174,9 +174,17 @@ class ExternalDesktopActivity : Activity() {
         appContainer.removeAllViews()
         if (desktopDisplayId == 0) return
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcherIntent, 0)
-            .distinctBy { it.activityInfo.packageName }
-            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
+        val apps = try {
+            packageManager.queryIntentActivities(launcherIntent, 0)
+                .distinctBy { it.activityInfo.packageName }
+                .sortedBy {
+                    runCatching { it.loadLabel(packageManager).toString() }
+                        .getOrDefault(it.activityInfo.packageName).lowercase()
+                }
+        } catch (error: RuntimeException) {
+            status.text = "读取应用列表失败：" + (error.localizedMessage ?: "系统限制")
+            return
+        }
         if (apps.isEmpty()) {
             appContainer.addView(TextView(this).apply {
                 text = "系统没有向 PhoneBridge 开放可列出的启动器应用。"
@@ -229,9 +237,14 @@ class ExternalDesktopActivity : Activity() {
     }
 
     private fun launchPackage(packageName: String) {
-        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        val launch = try {
+            packageManager.getLaunchIntentForPackage(packageName)
+        } catch (error: RuntimeException) {
+            status.text = "读取应用启动入口失败：" + (error.localizedMessage ?: packageName)
+            return
+        }
         if (launch == null) {
-            status.text = "无法启动应用：$packageName"
+            status.text = "应用没有可用的启动入口：$packageName"
             return
         }
         launchOnDesktop(launch)
