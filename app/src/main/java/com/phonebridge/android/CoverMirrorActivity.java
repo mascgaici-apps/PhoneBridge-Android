@@ -1040,6 +1040,7 @@ public class CoverMirrorActivity extends Activity {
             // Repeated launches can be delivered to this singleTask host instead of
             // creating another Activity. Reattach even when the display ID is unchanged.
             mirrorGeometryReady = false;
+            reportActualHostDisplay();
             main.removeCallbacks(refreshMirror);
             main.post(refreshMirror);
         } else {
