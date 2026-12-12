@@ -62,6 +62,30 @@ class ExternalDesktopActivity : Activity() {
         buildDesktop(restoredScrollY)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val newDisplayId = if (Build.VERSION.SDK_INT >= 30) display?.displayId ?: 0 else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.displayId
+        }
+        if (newDisplayId == desktopDisplayId) {
+            refreshDisplayStatus()
+            return
+        }
+
+        // singleTop can deliver a new launch request to an existing desktop instance.
+        // Rebind the launcher UI to the display Android actually assigned to this Activity.
+        val currentFocusPackage = if (::appContainer.isInitialized) {
+            appContainer.findFocus()?.tag as? String
+        } else null
+        pendingFocusPackage = currentFocusPackage ?: pendingFocusPackage
+        restoredScrollY = appScroll?.scrollY ?: restoredScrollY
+        desktopDisplayId = newDisplayId
+        updateDesktopDensity()
+        buildDesktop(restoredScrollY)
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         appScroll?.let { outState.putInt(STATE_SCROLL_Y, it.scrollY) }
         val focusedPackage = if (::appContainer.isInitialized) {

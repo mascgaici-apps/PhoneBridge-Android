@@ -651,6 +651,31 @@ public class CoverMirrorActivity extends Activity {
 
     private void updateStatus(String value) { if (status != null) { status.setVisibility(View.VISIBLE); status.setText(value); } }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        int newDisplayId = Display.DEFAULT_DISPLAY;
+        if (android.os.Build.VERSION.SDK_INT >= 30 && getDisplay() != null) {
+            newDisplayId = getDisplay().getDisplayId();
+        }
+        if (newDisplayId != hostDisplayId) {
+            hostDisplayId = newDisplayId;
+            isCoverHost = newDisplayId != Display.DEFAULT_DISPLAY
+                    || intent.getBooleanExtra("phonebridge_cover_host", false);
+            mirrorGeometryReady = false;
+            if (isCoverHost) {
+                updateCoverLayoutWeights();
+                readSourceSize();
+                main.removeCallbacks(refreshMirror);
+                main.post(refreshMirror);
+            } else {
+                main.removeCallbacks(refreshMirror);
+                buildLauncherUi();
+            }
+        }
+        fixedFoldedLaunch = intent.getBooleanExtra("phonebridge_fixed_folded_no_inner", false);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         hostResumed = true;
