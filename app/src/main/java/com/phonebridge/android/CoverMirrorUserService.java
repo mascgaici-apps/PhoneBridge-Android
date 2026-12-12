@@ -221,7 +221,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
             if (activeMirror != null) return "旧镜像尚未完成清理，已停止本次附着：" + previousCleanup;
             Object mirror = null;
             boolean adopted = false;
-            boolean transactionPresented = false;
+            int presentationResult = -2;
             try {
                 Class<?> sc = Class.forName("android.view.SurfaceControl");
                 java.lang.reflect.Constructor<?> ctor = sc.getDeclaredConstructor();
@@ -266,18 +266,22 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     show.invoke(tx, mirror);
                     // Wait for the platform's trusted-presentation signal where available;
                     // apply() alone only submits state and is not proof of visible output.
-                    int presentation = applyAndAwaitPresentation(txClass, tx, sc, mirror);
-                    if (presentation < 0) {
-                        String cleanup = detachLocked();
-                        return "镜像事务已提交，但 2.5 秒内未收到 SurfaceFlinger 呈现确认；未确认附着，清理结果：" + cleanup;
-                    }
-                    transactionPresented = presentation > 0;
+                    presentationResult = applyAndAwaitPresentation(txClass, tx, sc, mirror);
                 } finally {
                     transactionClosed = closeTransaction(txClass, tx);
                 }
                 if (!transactionClosed) {
                     String cleanup = detachLocked();
                     return "镜像事务已提交，但事务资源未能可靠关闭；未确认附着，清理结果：" + cleanup;
+                }
+                // A successful apply without a trusted-presentation callback is not
+                // sufficient to enable touch forwarding. Fail closed on older or
+                // vendor-modified builds that do not expose the presentation signal.
+                if (presentationResult <= 0) {
+                    String cleanup = detachLocked();
+                    return presentationResult < 0
+                            ? "镜像事务已提交，但 2.5 秒内未收到可信呈现确认；未确认附着，清理结果：" + cleanup
+                            : "镜像事务已提交，但当前系统未提供可信呈现回调；未确认附着，清理结果：" + cleanup;
                 }
                 // Transaction.apply() returning is not enough to publish a usable
                 // attachment: SurfaceView can be torn down while the transaction is
@@ -288,9 +292,7 @@ public final class CoverMirrorUserService extends ICoverMirrorService.Stub {
                     String cleanup = detachLocked();
                     return "镜像事务已提交，但镜像层或外屏 Surface 随后失效；未确认附着，清理结果：" + cleanup;
                 }
-                return transactionPresented
-                        ? "系统画面镜像已附着；系统可信呈现回调已确认镜像层达到可见阈值，原比例显示，留白区域可放快捷操作。"
-                        : "系统画面镜像已附着；当前 Android 版本未提供可用的事务呈现回调，尚未确认实际呈现，原比例显示，留白区域可放快捷操作。";
+                return "系统画面镜像已附着；系统可信呈现回调已确认镜像层达到可见阈值，原比例显示，留白区域可放快捷操作。";
             } catch (Throwable error) {
                 Throwable cause = error.getCause() != null ? error.getCause() : error;
                 Log.e(TAG, "attach mirror failed", cause);
